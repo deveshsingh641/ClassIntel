@@ -6,14 +6,6 @@ import mongoose from "mongoose";
 
 // Real college data and institutional configuration parameters
 
-const DEPARTMENTS = [
-  "Computer Science & Engineering",
-  "Information Technology",
-  "Electronics & Communication",
-  "Mechanical Engineering",
-  "Civil Engineering",
-];
-
 const INITIAL_TEACHERS = [
   // CSE Department
   { name: "Shweta Kaushik", department: "Computer Science & Engineering", subject: "Web Technology" },
@@ -233,7 +225,7 @@ async function seed() {
           points: 10
         },
         {
-          question: "How does CSS grid differs from Flexbox in terms of layout design?",
+          question: "How does CSS Grid differ from Flexbox in terms of layout design?",
           options: [
             "Grid is strictly 1-dimensional, while Flexbox is 2-dimensional.",
             "Grid works from the layout in (2D space), whereas Flexbox works from the content out (1D space).",

@@ -65,8 +65,8 @@ flowchart TD
    ```env
    PORT=5001
    BACKEND_PORT=5001
-   MONGODB_URI=mongodb://127.0.0.1:27017/classintel
-   SESSION_SECRET=your-secure-jwt-secret-key
+   MONGODB_URI=mongodb://127.0.0.1:27017/lecture_feedback_system
+   JWT_SECRET=your-secure-jwt-secret-key
    NODE_ENV=development
    ```
 

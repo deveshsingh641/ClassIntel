@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { z } from "zod";
-import { storage } from "../storage";
 import {
   QuizModel,
   QuizAttemptModel,
@@ -11,19 +10,11 @@ import {
   authenticateToken,
   requireRole,
   AuthRequest,
-  getTeacherId
+  getTeacherId,
+  safeJsonParse
 } from "./common";
 
 const router = Router();
-
-function safeParseJson<T>(raw: unknown, fallback: T): T {
-  if (typeof raw !== "string" || !raw) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
 
 router.post("/quizzes", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
@@ -49,9 +40,11 @@ router.post("/quizzes", authenticateToken, requireRole("teacher", "admin"), asyn
 router.get("/quizzes", authenticateToken, async (req: AuthRequest, res) => {
   try {
     const query: any = {};
-    if (req.query.teacherId) query.teacherId = req.query.teacherId;
+    if (typeof req.query.teacherId === "string" && req.query.teacherId.trim()) {
+      query.teacherId = req.query.teacherId.trim();
+    }
     if (req.user!.role === "teacher") {
-      query.teacherId = await getTeacherId(req.user!);
+      query.teacherId = (await getTeacherId(req.user!)) || req.user!.id;
     }
     if (req.user!.role === "student") query.isActive = true;
     const quizzes = await QuizModel.find(query).sort({ createdAt: -1 }).lean();
@@ -64,7 +57,7 @@ router.get("/quizzes", authenticateToken, async (req: AuthRequest, res) => {
 
     const result = quizzes.map((q: any) => {
       const qId = q._id?.toString?.() ?? q._id;
-      const questions = safeParseJson<any[]>(q.questions, []);
+      const questions = safeJsonParse<any[]>(q.questions, []);
       const parsed: any = { ...q, id: qId, questions };
       if (req.user!.role === "student") {
         parsed.questions = questions.map((ques: any) => ({
@@ -97,7 +90,7 @@ router.post("/quizzes/:id/submit", authenticateToken, requireRole("student"), as
     if (existing) return res.status(400).json({ error: "Already submitted" });
 
     const data = submitQuizSchema.parse(req.body);
-    const questions = safeParseJson<any[]>((quiz as any).questions, []);
+    const questions = safeJsonParse<any[]>((quiz as any).questions, []);
     if (data.answers.length !== questions.length) {
       return res.status(400).json({ error: "Please submit an answer for every question" });
     }
@@ -176,8 +169,8 @@ router.get("/quizzes/:id/attempts", authenticateToken, requireRole("teacher", "a
     const quiz = await QuizModel.findById(req.params.id).lean();
     if (!quiz) return res.status(404).json({ error: "Quiz not found" });
     if (req.user!.role === "teacher") {
-      const myTeacherId = await getTeacherId(req.user!);
-      if (!myTeacherId || (quiz as any).teacherId !== myTeacherId) {
+      const myTeacherId = (await getTeacherId(req.user!)) || req.user!.id;
+      if ((quiz as any).teacherId !== myTeacherId) {
         return res.status(403).json({ error: "You can only view attempts for your own quizzes" });
       }
     }
@@ -185,8 +178,8 @@ router.get("/quizzes/:id/attempts", authenticateToken, requireRole("teacher", "a
     const parsed = attempts.map((a: any) => ({
       ...a,
       id: a._id,
-      answers: safeParseJson<number[]>(a.answers, []),
-      cheatingFlags: safeParseJson<string[]>(a.cheatingFlags, []),
+      answers: safeJsonParse<number[]>(a.answers, []),
+      cheatingFlags: safeJsonParse<string[]>(a.cheatingFlags, []),
     }));
     res.json(parsed);
   } catch (error) {
@@ -199,8 +192,8 @@ router.patch("/quizzes/:id/toggle", authenticateToken, requireRole("teacher", "a
     const quiz = await QuizModel.findById(req.params.id);
     if (!quiz) return res.status(404).json({ error: "Quiz not found" });
     if (req.user!.role === "teacher") {
-      const myTeacherId = await getTeacherId(req.user!);
-      if (!myTeacherId || quiz.teacherId !== myTeacherId) {
+      const myTeacherId = (await getTeacherId(req.user!)) || req.user!.id;
+      if (quiz.teacherId !== myTeacherId) {
         return res.status(403).json({ error: "You can only toggle your own quizzes" });
       }
     }

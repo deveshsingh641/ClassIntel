@@ -10,6 +10,7 @@ import { Reply } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
 
 export interface Feedback {
   id: string;
@@ -32,6 +33,8 @@ export function FeedbackItem({ feedback, showReplies = true }: FeedbackItemProps
   const [showThread, setShowThread] = useState(false);
   const [isFlagged, setIsFlagged] = useState(false);
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isStaff = user?.role === "teacher" || user?.role === "admin";
 
   const flagMutation = useMutation({
     mutationFn: async () => {
@@ -98,7 +101,7 @@ export function FeedbackItem({ feedback, showReplies = true }: FeedbackItemProps
                 {feedback.comment}
               </p>
             )}
-            {feedback.comment && (
+            {feedback.comment && isStaff && (
               <AIFeedbackTags feedbackId={feedback.id} />
             )}
             {showReplies && (

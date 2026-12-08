@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { StudentAchievementClaimModel, QuizAttemptModel, AttendanceRecordModel, AttendanceSessionModel, FeedbackModel, DoubtModel, RagChatModel } from "@shared/schema";
-import { authenticateToken, AuthRequest } from "./common";
+import { StudentAchievementClaimModel, QuizAttemptModel, FeedbackModel, DoubtModel, RagChatModel } from "@shared/schema";
+import { authenticateToken, AuthRequest, computeStudentAttendanceStats } from "./common";
 
 const router = Router();
 
@@ -153,13 +153,9 @@ router.post("/achievements/evaluate", authenticateToken, async (req: AuthRequest
     // Study assistant / Course notes queries
     if (ragQueries >= 5) await tryUnlock("scholar");
 
-    // Attendance — evaluate true percentage across recorded sessions
-    const [records, totalSessions] = await Promise.all([
-      AttendanceRecordModel.find({ studentId }).lean(),
-      AttendanceSessionModel.countDocuments({}),
-    ]);
-    const attendancePct = totalSessions > 0 ? Math.min(100, Math.round((records.length / totalSessions) * 100)) : 0;
-    if (records.length > 0 && attendancePct >= 75) await tryUnlock("attendance_streak");
+    // Attendance — evaluate consistent subject-aware percentage across recorded sessions
+    const attendanceStats = await computeStudentAttendanceStats(studentId);
+    if (attendanceStats.attended > 0 && attendanceStats.percentage >= 75) await tryUnlock("attendance_streak");
 
     const newAchievements = ACHIEVEMENT_CATALOG.filter((a) => newlyUnlocked.includes(a.id));
     res.json({ evaluated: true, newlyUnlocked: newAchievements, totalUnlocked: unlockedIds.size });

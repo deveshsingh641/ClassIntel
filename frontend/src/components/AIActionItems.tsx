@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,7 +13,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest } from "@/lib/queryClient";
 
 interface ActionItem {
   id: string;
@@ -91,6 +90,13 @@ export function AIActionItems({ teacherId }: AIActionItemsProps) {
     },
     onSuccess: () => {
       refetch();
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to update action item status",
+        variant: "destructive",
+      });
     },
   });
 
@@ -213,7 +219,9 @@ export function AIActionItems({ teacherId }: AIActionItemsProps) {
                   size="sm"
                   className="h-8 w-8 p-0 text-green-600 hover:text-green-700 hover:bg-green-50"
                   onClick={() => updateStatusMutation.mutate({ itemId: item.id, status: "completed" })}
+                  disabled={updateStatusMutation.isPending}
                   title="Mark as completed"
+                  aria-label="Mark action item as completed"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                 </Button>

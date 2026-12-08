@@ -31,7 +31,7 @@ router.post("/assignments", authenticateToken, requireRole("teacher", "admin"), 
       dueDate: parsedDue,
       maxMarks: safeMaxMarks,
     });
-    res.status(201).json(doc);
+    res.status(201).json({ ...doc.toObject(), id: doc._id });
   } catch (error: any) {
     res.status(500).json({ error: error?.message || "Failed to create assignment" });
   }
@@ -51,7 +51,7 @@ router.get("/assignments", authenticateToken, async (req: AuthRequest, res) => {
     }
 
     const docs = await AssignmentModel.find(query).sort({ dueDate: 1 }).lean();
-    res.json(docs);
+    res.json(docs.map((d: any) => ({ ...d, id: d._id })));
   } catch (error: any) {
     res.status(500).json({ error: error?.message || "Failed to fetch assignments" });
   }
@@ -62,13 +62,13 @@ router.patch("/assignments/:id/toggle", authenticateToken, requireRole("teacher"
   try {
     const filter: Record<string, any> = { _id: req.params.id };
     if (req.user!.role === "teacher") {
-      filter.teacherId = await getTeacherId(req.user!);
+      filter.teacherId = (await getTeacherId(req.user!)) || req.user!.id;
     }
     const doc = await AssignmentModel.findOne(filter);
     if (!doc) return res.status(404).json({ error: "Assignment not found" });
     doc.isActive = !doc.isActive;
     await doc.save();
-    res.json(doc);
+    res.json({ ...doc.toObject(), id: doc._id });
   } catch (error: any) {
     res.status(500).json({ error: error?.message || "Failed to toggle assignment" });
   }
@@ -109,7 +109,7 @@ router.post("/assignments/:id/submit", authenticateToken, requireRole("student")
       },
       { upsert: true, new: true }
     );
-    res.status(201).json(submission);
+    res.status(201).json({ ...submission.toObject(), id: submission._id });
   } catch (error: any) {
     res.status(500).json({ error: error?.message || "Failed to submit assignment" });
   }
@@ -121,13 +121,13 @@ router.get("/assignments/:id/submissions", authenticateToken, requireRole("teach
     const assignment = await AssignmentModel.findById(req.params.id).lean();
     if (!assignment) return res.status(404).json({ error: "Assignment not found" });
     if (req.user!.role === "teacher") {
-      const myTeacherId = await getTeacherId(req.user!);
-      if (!myTeacherId || (assignment as any).teacherId !== myTeacherId) {
+      const myTeacherId = (await getTeacherId(req.user!)) || req.user!.id;
+      if ((assignment as any).teacherId !== myTeacherId) {
         return res.status(403).json({ error: "You can only view submissions for your own assignments" });
       }
     }
     const submissions = await AssignmentSubmissionModel.find({ assignmentId: req.params.id }).sort({ submittedAt: 1 }).lean();
-    res.json(submissions);
+    res.json(submissions.map((s: any) => ({ ...s, id: s._id })));
   } catch (error: any) {
     res.status(500).json({ error: error?.message || "Failed to fetch submissions" });
   }
@@ -137,7 +137,7 @@ router.get("/assignments/:id/submissions", authenticateToken, requireRole("teach
 router.get("/assignments/my-submissions/all", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
   try {
     const submissions = await AssignmentSubmissionModel.find({ studentId: req.user!.id }).lean();
-    res.json(submissions);
+    res.json(submissions.map((s: any) => ({ ...s, id: s._id })));
   } catch (error: any) {
     res.status(500).json({ error: error?.message || "Failed to fetch submissions" });
   }
@@ -149,8 +149,8 @@ router.put("/assignments/:id/submissions/:subId/grade", authenticateToken, requi
     const assignment = await AssignmentModel.findById(req.params.id).lean();
     if (!assignment) return res.status(404).json({ error: "Assignment not found" });
     if (req.user!.role === "teacher") {
-      const myTeacherId = await getTeacherId(req.user!);
-      if (!myTeacherId || (assignment as any).teacherId !== myTeacherId) {
+      const myTeacherId = (await getTeacherId(req.user!)) || req.user!.id;
+      if ((assignment as any).teacherId !== myTeacherId) {
         return res.status(403).json({ error: "You can only grade submissions for your own assignments" });
       }
     }
@@ -167,7 +167,7 @@ router.put("/assignments/:id/submissions/:subId/grade", authenticateToken, requi
       { new: true }
     );
     if (!submission) return res.status(404).json({ error: "Submission not found" });
-    res.json(submission);
+    res.json({ ...submission.toObject(), id: submission._id });
   } catch (error: any) {
     res.status(500).json({ error: error?.message || "Failed to grade submission" });
   }

@@ -18,8 +18,6 @@ import {
 import { Bell, Plus, Trash2, AlertTriangle, Info, Megaphone, Calendar, User } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
-const API = "";
-
 function getHeaders() {
   const token = localStorage.getItem("token");
   return { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
@@ -75,7 +73,13 @@ function AnnouncementCard({ ann, canDelete, onDelete }: { ann: any; canDelete: b
             </div>
           </div>
           {canDelete && (
-            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" onClick={onDelete}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+              onClick={onDelete}
+              aria-label={`Delete announcement ${ann.title}`}
+            >
               <Trash2 className="h-4 w-4" />
             </Button>
           )}
@@ -92,9 +96,13 @@ function ComposeDialog({ onSuccess }: { onSuccess: () => void }) {
 
   const create = useMutation({
     mutationFn: async () => {
+      const parsedExpiry = form.expiresAt ? new Date(form.expiresAt) : null;
       const res = await fetch(withApiBase("/api/announcements"), {
         method: "POST", headers: getHeaders(),
-        body: JSON.stringify({ ...form, expiresAt: form.expiresAt || undefined }),
+        body: JSON.stringify({
+          ...form,
+          expiresAt: parsedExpiry && !isNaN(parsedExpiry.getTime()) ? parsedExpiry.toISOString() : undefined,
+        }),
       });
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "Failed"); }
       return res.json();
@@ -225,7 +233,9 @@ export default function AnnouncementsPage() {
       ) : (
         <div className="space-y-3">
           {filtered.map((ann: any) => {
-            const canDelete = user?.role === "admin" || (user?.role === "teacher" && ann.teacherId === myTeacherId);
+            const canDelete =
+              user?.role === "admin" ||
+              (user?.role === "teacher" && (ann.teacherId === myTeacherId || ann.teacherId === user?.id));
             return (
               <AnnouncementCard
                 key={ann._id || ann.id}

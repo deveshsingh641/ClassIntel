@@ -152,22 +152,6 @@ export function FeedbackForm({ teacher, open, onOpenChange, onSubmit, isSubmitti
                   <span className="font-medium" data-testid="text-teacher-feedback-name">{teacher.name}</span>
                   <Badge variant="secondary">{teacher.department}</Badge>
                 </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="doubt">Your Doubt (Optional)</Label>
-                    <span className="text-xs text-muted-foreground">
-                      {doubt.length}/300
-                    </span>
-                  </div>
-                  <Textarea
-                    id="doubt"
-                    placeholder="Ask any question or doubt you still have about this lecture..."
-                    value={doubt}
-                    onChange={(e) => setDoubt(e.target.value.slice(0, 300))}
-                    className="min-h-[80px] resize-none"
-                  />
-                </div>
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <BookOpen className="h-4 w-4" />
                   <span>{teacher.subject}</span>
@@ -197,13 +181,9 @@ export function FeedbackForm({ teacher, open, onOpenChange, onSubmit, isSubmitti
                 </div>
 
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label htmlFor="comment">Your Feedback (Optional)</Label>
                     <div className="flex items-center gap-2">
-                      <VoiceFeedback
-                        onTranscript={(text) => setComment((prev) => (prev + " " + text).trim().slice(0, 500))}
-                        disabled={isSubmitting}
-                      />
                       <FeedbackTemplates onSelectTemplate={handleTemplateSelect} />
                       <span className="text-xs text-muted-foreground">
                         {comment.length}/500
@@ -218,6 +198,28 @@ export function FeedbackForm({ teacher, open, onOpenChange, onSubmit, isSubmitti
                     className="min-h-[120px] resize-none"
                     data-testid="input-feedback-comment"
                   />
+                  <VoiceFeedback
+                    onTranscript={(text) => setComment((prev) => (prev + " " + text).trim().slice(0, 500))}
+                    disabled={isSubmitting}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="doubt">Question / Doubt for Instructor (Optional)</Label>
+                    <span className="text-xs text-muted-foreground">
+                      {doubt.length}/300
+                    </span>
+                  </div>
+                  <Textarea
+                    id="doubt"
+                    placeholder="Ask any question or doubt you still have about this lecture..."
+                    value={doubt}
+                    onChange={(e) => setDoubt(e.target.value.slice(0, 300))}
+                    className="min-h-[80px] resize-none"
+                  />
+                </div>
+                <div>
                   <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <Label className="text-xs font-medium text-foreground">Course Rubric Criteria (Optional)</Label>
@@ -305,27 +307,8 @@ export function FeedbackForm({ teacher, open, onOpenChange, onSubmit, isSubmitti
                   </p>
                   <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">
                     {toxicResult.reason || "Your feedback may contain inappropriate language."}{" "}
-                    Please revise for a constructive tone, or submit anyway.
+                    Please revise your comment for a constructive tone before submitting.
                   </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-2 text-xs h-7 border-red-300 text-red-700 hover:bg-red-100 dark:border-red-700 dark:text-red-400"
-                    onClick={() => {
-                      if (!teacher) return;
-                      clearToxicResult();
-                      onSubmit(
-                        teacher.id,
-                        rating,
-                        comment,
-                        isAnonymous,
-                        doubt.trim() || undefined,
-                        hasRubric ? rubric : undefined
-                      );
-                    }}
-                  >
-                    Submit Anyway
-                  </Button>
                 </div>
               </div>
             )}

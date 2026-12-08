@@ -119,7 +119,7 @@ export async function connectDb() {
 }
 
 export async function disconnectDb() {
-  if (!isConnected) return;
+  if (mongoose.connection.readyState === 0 && !isConnected) return;
   await mongoose.disconnect();
   isConnected = false;
 }

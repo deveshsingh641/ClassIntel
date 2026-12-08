@@ -126,10 +126,6 @@ export default function StudentTeachers() {
     }
   }, [teachersError, toast]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [searchFilters]);
-
   const feedbackMutation = useMutation({
     mutationFn: async (data: {
       teacherId: string;
@@ -159,7 +155,9 @@ export default function StudentTeachers() {
       queryClient.invalidateQueries({ queryKey: ["/api/feedback/my"] });
       queryClient.invalidateQueries({ queryKey: ["/api/doubts/my"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/activity/recent"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/activity/recent"),
+      });
       setShowConfetti(true);
       setTimeout(() => setShowConfetti(false), 3000);
       setFeedbackDialogOpen(false);
@@ -190,6 +188,13 @@ export default function StudentTeachers() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/favorites/my"] });
     },
+    onError: (error: Error) => {
+      toast({
+        title: "Failed to add favorite",
+        description: error.message || "Could not update favorites.",
+        variant: "destructive",
+      });
+    },
   });
 
   const removeFavoriteMutation = useMutation({
@@ -204,6 +209,13 @@ export default function StudentTeachers() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/favorites/my"] });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Failed to remove favorite",
+        description: error.message || "Could not update favorites.",
+        variant: "destructive",
+      });
     },
   });
 
@@ -277,7 +289,10 @@ export default function StudentTeachers() {
           <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
             <div className="flex-1 w-full sm:max-w-2xl">
               <AdvancedSearch
-                onSearch={(filters) => setSearchFilters(filters)}
+                onSearch={(filters) => {
+                  setPage(1);
+                  setSearchFilters(filters);
+                }}
                 departments={departments}
               />
             </div>
@@ -356,7 +371,7 @@ export default function StudentTeachers() {
                   subject: teacher.subject,
                   averageRating: teacher.averageRating || 0,
                   totalFeedback: teacher.totalFeedback || 0,
-                  officeHours: "",
+                  officeHours: teacher.officeHours || "",
                 }}
                 onGiveFeedback={() => handleGiveFeedback(teacher)}
                 hasGivenFeedback={submittedTeacherIds.includes(teacher.id)}
@@ -385,9 +400,9 @@ export default function StudentTeachers() {
               variant="outline"
               size="lg"
               onClick={() => setPage((p) => p + 1)}
-              disabled={teachersLoading}
+              disabled={teachersFetching}
             >
-              {teachersLoading ? "Loading..." : "Load More Teachers"}
+              {teachersFetching ? "Loading..." : "Load More Teachers"}
             </Button>
           </div>
         )}

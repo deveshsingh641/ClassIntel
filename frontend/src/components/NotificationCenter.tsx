@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Bell, CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +33,15 @@ export function NotificationCenter() {
       return [];
     }
   });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      setReadIds(raw ? JSON.parse(raw) : []);
+    } catch {
+      setReadIds([]);
+    }
+  }, [storageKey]);
 
   const { data: notifications = [] } = useQuery<NotificationItem[]>({
     queryKey: ["/api/activity/recent?limit=10"],

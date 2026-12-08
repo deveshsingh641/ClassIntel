@@ -19,19 +19,11 @@ import {
   AuthRequest,
   getTeacherId,
   upload,
-  ABUSIVE_WORDS
+  ABUSIVE_WORDS,
+  safeJsonParse
 } from "./common";
 
 const router = Router();
-
-function safeJsonParse<T>(raw: unknown, fallback: T): T {
-  if (typeof raw !== "string" || !raw) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
 
 async function assertTeacherOwnershipOrAdmin(req: AuthRequest, teacherId: string): Promise<boolean> {
   if (req.user!.role === "admin") return true;
@@ -448,11 +440,20 @@ router.post("/ai/action-items/:teacherId", authenticateToken, requireRole("teach
     const comments = feedbackList.map(f => f.comment || "").filter(c => c.trim());
 
     await ActionItemModel.deleteMany({ teacherId, status: "pending" });
+    const existingNonPending = await ActionItemModel.find({ teacherId, status: { $ne: "pending" } })
+      .select("action")
+      .lean();
+    const seenActions = new Set(
+      existingNonPending.map((item: any) => String(item.action || "").trim().toLowerCase())
+    );
 
     const newItems: any[] = [];
     const suggestionsResult = intelligence.generateSuggestions(comments);
 
     for (const sug of suggestionsResult.suggestions) {
+      const normalized = sug.suggestion.trim().toLowerCase();
+      if (!normalized || seenActions.has(normalized)) continue;
+      seenActions.add(normalized);
       const item = await ActionItemModel.create({
         teacherId,
         action: sug.suggestion,
@@ -464,13 +465,16 @@ router.post("/ai/action-items/:teacherId", authenticateToken, requireRole("teach
       newItems.push({ ...item.toObject(), id: item._id });
     }
 
-    if (newItems.length === 0) {
+    if (newItems.length === 0 && existingNonPending.length === 0) {
       const fallbacks = [
         { action: "Introduce periodic checkpoints to gauge student understanding.", priority: "medium", category: "engagement", basedOn: "General Setup" },
         { action: "Publish lecture slides and reading references before each class.", priority: "low", category: "resources", basedOn: "General Setup" },
         { action: "Share a QR feedback link at the end of lectures for quick student pulse checks.", priority: "high", category: "communication", basedOn: "General Setup" }
       ];
       for (const f of fallbacks) {
+        const normalized = f.action.trim().toLowerCase();
+        if (seenActions.has(normalized)) continue;
+        seenActions.add(normalized);
         const item = await ActionItemModel.create({
           teacherId,
           action: f.action,
@@ -536,7 +540,8 @@ router.get("/ai/predict-trend/:teacherId", authenticateToken, async (req: AuthRe
     const avg = ratings.reduce((a, b) => a + b, 0) / ratings.length;
     const predictedRating = parseFloat(avg.toFixed(1));
 
-    const recent = ratings.slice(0, 3);
+    const recentCount = ratings.length >= 6 ? 3 : Math.max(1, Math.floor(ratings.length / 2));
+    const recent = ratings.slice(0, recentCount);
     const recentAvg = recent.reduce((a, b) => a + b, 0) / recent.length;
     let trend: "improving" | "declining" | "stable" = "stable";
     let reasoning = `Feedback ratings are stable around ${avg.toFixed(1)}/5.0. Classroom delivery matches expectations.`;
@@ -575,19 +580,26 @@ router.post("/lectures/summarize", authenticateToken, requireRole("teacher", "ad
       return res.status(400).json({ error: "Title and transcript are required" });
     }
 
-    const summary = reqSummary?.trim() || (transcript.substring(0, 300) + (transcript.length > 300 ? "..." : ""));
-    const keyTopics = reqKeyTopics && reqKeyTopics.length > 0 ? reqKeyTopics : ["General Lecture"];
-    const flashcards = reqFlashcards && reqFlashcards.length > 0 ? reqFlashcards : [{ question: "What topic was covered?", answer: title.trim() }];
+    const summary = typeof reqSummary === "string" && reqSummary.trim()
+      ? reqSummary.trim()
+      : (transcript.substring(0, 300) + (transcript.length > 300 ? "..." : ""));
+    const keyTopics = Array.isArray(reqKeyTopics) && reqKeyTopics.length > 0 ? reqKeyTopics : ["General Lecture"];
+    const flashcards = Array.isArray(reqFlashcards) && reqFlashcards.length > 0
+      ? reqFlashcards
+      : [{ question: "What topic was covered?", answer: title.trim() }];
+    const safeDuration = typeof duration === "number" && Number.isFinite(duration) && duration >= 0
+      ? Math.min(duration, 600)
+      : 0;
 
     const lecture = await LectureSummaryModel.create({
       teacherId,
       title: title.trim(),
-      subject: subject?.trim() || "General",
+      subject: typeof subject === "string" && subject.trim() ? subject.trim() : "General",
       transcript,
       summary,
       keyTopics: JSON.stringify(keyTopics),
       flashcards: JSON.stringify(flashcards),
-      duration: duration || 0,
+      duration: safeDuration,
     });
 
     res.status(201).json({
@@ -605,9 +617,11 @@ router.post("/lectures/summarize", authenticateToken, requireRole("teacher", "ad
 router.get("/lectures", authenticateToken, async (req: AuthRequest, res) => {
   try {
     const query: any = {};
-    if (req.query.teacherId) query.teacherId = req.query.teacherId;
+    if (typeof req.query.teacherId === "string" && req.query.teacherId.trim()) {
+      query.teacherId = req.query.teacherId.trim();
+    }
     if (req.user!.role === "teacher") {
-      query.teacherId = await getTeacherId(req.user!);
+      query.teacherId = (await getTeacherId(req.user!)) || req.user!.id;
     }
     const lectures = await LectureSummaryModel.find(query).sort({ createdAt: -1 }).limit(50).lean();
     const parsed = lectures.map((l: any) => ({
@@ -619,6 +633,26 @@ router.get("/lectures", authenticateToken, async (req: AuthRequest, res) => {
     res.json(parsed);
   } catch (error) {
     res.status(500).json({ error: "Failed to get lectures" });
+  }
+});
+
+router.delete("/lectures/:id", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
+  try {
+    const existing = await LectureSummaryModel.findById(req.params.id).lean();
+    if (!existing) {
+      return res.status(404).json({ error: "Lecture not found" });
+    }
+    if (req.user!.role === "teacher") {
+      const myTeacherId = (await getTeacherId(req.user!)) || req.user!.id;
+      if ((existing as any).teacherId !== myTeacherId && (existing as any).teacherId !== req.user!.id) {
+        return res.status(403).json({ error: "You can only delete your own lectures" });
+      }
+    }
+    await LectureSummaryModel.findByIdAndDelete(req.params.id);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Delete lecture error:", error);
+    res.status(500).json({ error: "Failed to delete lecture" });
   }
 });
 
@@ -957,8 +991,12 @@ router.post("/rag/documents/parse-file", authenticateToken, requireRole("teacher
 
     if (mime === "application/pdf" || filename.toLowerCase().endsWith(".pdf")) {
       const parser = new PDFParse({ data: req.file.buffer });
-      const result = await parser.getText();
-      extractedText = result.text || "";
+      try {
+        const result = await parser.getText();
+        extractedText = result.text || "";
+      } finally {
+        await parser.destroy().catch(() => {});
+      }
     } else if (
       mime === "text/plain" ||
       filename.toLowerCase().endsWith(".txt") ||
@@ -1020,7 +1058,9 @@ router.post("/rag/documents", authenticateToken, requireRole("teacher", "admin")
 router.get("/rag/documents", authenticateToken, async (req: AuthRequest, res) => {
   try {
     const query: any = {};
-    if (req.query.subject) query.subject = req.query.subject;
+    if (typeof req.query.subject === "string" && req.query.subject.trim()) {
+      query.subject = req.query.subject.trim();
+    }
     const docs = await CourseDocumentModel.find(query).select("-content -chunks").sort({ createdAt: -1 }).lean();
     res.json(docs.map((d: any) => ({ ...d, id: d._id })));
   } catch (error) {
@@ -1063,11 +1103,13 @@ router.post("/rag/chat", authenticateToken, async (req: AuthRequest, res) => {
     if (!question?.trim()) return res.status(400).json({ error: "Question is required" });
 
     const query: any = {};
-    if (subject && subject !== "All Subjects") query.subject = subject;
+    if (typeof subject === "string" && subject.trim() && subject !== "All Subjects") {
+      query.subject = subject.trim();
+    }
     const allDocs = await CourseDocumentModel.find(query).lean();
 
-    // Improved keyword extraction: min 2 chars, remove stopwords
-    const rawWords = question.toLowerCase().split(/\s+/);
+    // Improved keyword extraction: strip punctuation, min 2 chars, remove stopwords
+    const rawWords = question.toLowerCase().replace(/[^\w\s]/g, " ").split(/\s+/).filter(Boolean);
     const queryWords = rawWords.filter(w => w.length >= 2 && !SEARCH_STOPWORDS.has(w));
 
     const scoredChunks: Array<{ chunk: string; score: number; docTitle: string; docSubject: string }> = [];

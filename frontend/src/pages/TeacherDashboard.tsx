@@ -45,6 +45,7 @@ export default function TeacherDashboard() {
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
 
   const [page, setPage] = useState(1);
+  const [activeAiDoubtId, setActiveAiDoubtId] = useState<string | null>(null);
   const limit = 10;
 
   useEffect(() => {
@@ -128,7 +129,9 @@ export default function TeacherDashboard() {
       queryClient.invalidateQueries({ queryKey: ["/api/doubts/teacher"] });
       queryClient.invalidateQueries({ queryKey: ["/api/doubts/my"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/activity/recent"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/activity/recent"),
+      });
       toast({ title: "Answer sent", description: "The student can now view your response." });
     },
     onError: (err: Error) => {
@@ -473,6 +476,7 @@ export default function TeacherDashboard() {
                             className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-md border border-primary/40 text-primary hover:bg-primary/10 disabled:opacity-50"
                             onClick={async () => {
                               if (!doubt.question?.trim()) return;
+                              setActiveAiDoubtId(doubt.id);
                               try {
                                 const data = await aiReplyMutation.mutateAsync({ question: doubt.question });
                                 const first = (data.templates || []).find((t) => typeof t === "string" && t.trim().length > 0);
@@ -491,12 +495,14 @@ export default function TeacherDashboard() {
                                   description: error?.message || "Failed to generate reply suggestion",
                                   variant: "destructive",
                                 });
+                              } finally {
+                                setActiveAiDoubtId(null);
                               }
                             }}
-                            disabled={aiReplyMutation.isPending}
+                            disabled={aiReplyMutation.isPending && activeAiDoubtId === doubt.id}
                           >
                             <Sparkles className="h-3 w-3" />
-                            {aiReplyMutation.isPending ? "Generating..." : "Suggest reply with AI"}
+                            {aiReplyMutation.isPending && activeAiDoubtId === doubt.id ? "Generating..." : "Suggest reply with AI"}
                           </button>
 
                           <button
@@ -505,9 +511,9 @@ export default function TeacherDashboard() {
                             onClick={() =>
                               answerMutation.mutate({ id: doubt.id, answer: (answerDrafts[doubt.id] || "").trim() })
                             }
-                            disabled={answerMutation.isPending || !(answerDrafts[doubt.id] || "").trim()}
+                            disabled={(answerMutation.isPending && answerMutation.variables?.id === doubt.id) || !(answerDrafts[doubt.id] || "").trim()}
                           >
-                            {answerMutation.isPending ? "Sending..." : "Send Answer"}
+                            {answerMutation.isPending && answerMutation.variables?.id === doubt.id ? "Sending..." : "Send Answer"}
                           </button>
                         </div>
                       </div>

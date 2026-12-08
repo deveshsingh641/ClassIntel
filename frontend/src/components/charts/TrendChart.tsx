@@ -33,7 +33,7 @@ export function TrendChart({ data, title = "Feedback Trends", description }: Tre
   const chartData = data.map(item => ({
     date: formatDateLabel(item.date),
     "Feedback Count": item.count,
-    "Average Rating": Number(item.avgRating.toFixed(2)),
+    "Average Rating": Number((item.avgRating || 0).toFixed(2)),
   }));
 
   return (

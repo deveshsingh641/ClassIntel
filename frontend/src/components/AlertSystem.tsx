@@ -148,6 +148,8 @@ export function AlertSystem({ teacherId }: AlertSystemProps) {
                     size="sm"
                     className="h-6 w-6 p-0 shrink-0"
                     onClick={() => markReadMutation.mutate(alert.id || alert._id)}
+                    disabled={markReadMutation.isPending}
+                    aria-label="Mark alert as read"
                   >
                     <Check className="h-3 w-3" />
                   </Button>

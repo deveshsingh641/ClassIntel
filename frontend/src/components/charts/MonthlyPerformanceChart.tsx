@@ -32,7 +32,7 @@ export function MonthlyPerformanceChart({ data, title = "Monthly Performance", d
   const chartData = data.map(item => ({
     month: formatMonthLabel(item.month),
     "Feedback Count": item.count,
-    "Average Rating": Number(item.avgRating.toFixed(2)),
+    "Average Rating": Number((item.avgRating || 0).toFixed(2)),
   }));
 
   return (

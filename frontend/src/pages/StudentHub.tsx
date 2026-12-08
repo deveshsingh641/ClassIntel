@@ -96,20 +96,21 @@ function getGreeting(): string {
 
 // Animated Counter
 function AnimatedNumber({ value, suffix = "" }: { value: number; suffix?: string }) {
+  const safeVal = Number.isFinite(Number(value)) ? Number(value) : 0;
   const [display, setDisplay] = useState(0);
   useEffect(() => {
-    if (value === 0) { setDisplay(0); return; }
+    if (safeVal <= 0) { setDisplay(safeVal); return; }
     const duration = 800;
     const steps = 30;
-    const increment = value / steps;
+    const increment = safeVal / steps;
     let current = 0;
     const timer = setInterval(() => {
       current += increment;
-      if (current >= value) { setDisplay(value); clearInterval(timer); }
+      if (current >= safeVal) { setDisplay(safeVal); clearInterval(timer); }
       else setDisplay(Math.round(current));
     }, duration / steps);
     return () => clearInterval(timer);
-  }, [value]);
+  }, [safeVal]);
   return <>{display}{suffix}</>;
 }
 
@@ -117,9 +118,10 @@ function AnimatedNumber({ value, suffix = "" }: { value: number; suffix?: string
 function CircularProgress({ value, size = 80, strokeWidth = 8, color = "text-primary" }: {
   value: number; size?: number; strokeWidth?: number; color?: string;
 }) {
+  const clamped = Math.max(0, Math.min(Number(value) || 0, 100));
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (Math.min(value, 100) / 100) * circumference;
+  const offset = circumference - (clamped / 100) * circumference;
 
   return (
     <div className="relative inline-flex items-center justify-center">
@@ -133,7 +135,7 @@ function CircularProgress({ value, size = 80, strokeWidth = 8, color = "text-pri
           strokeDasharray={circumference} strokeDashoffset={offset}
           style={{ transition: "stroke-dashoffset 1s ease-out" }} />
       </svg>
-      <span className="absolute text-lg font-bold">{Math.round(value)}%</span>
+      <span className="absolute text-lg font-bold">{Math.round(clamped)}%</span>
     </div>
   );
 }
@@ -509,6 +511,7 @@ function DoubtsTab() {
         </CardHeader>
         <CardContent className="space-y-3">
           <select
+            aria-label="Select teacher"
             className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             value={selectedTeacher}
             onChange={(e) => setSelectedTeacher(e.target.value)}
@@ -526,7 +529,7 @@ function DoubtsTab() {
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && question.trim() && selectedTeacher) {
+                if (e.key === "Enter" && question.trim() && selectedTeacher && !askDoubt.isPending) {
                   askDoubt.mutate();
                 }
               }}
@@ -753,9 +756,9 @@ function FeedbackTab() {
                           variant="outline"
                           className="h-7 text-xs"
                           onClick={() => resolveMutation.mutate(fbId)}
-                          disabled={resolveMutation.isPending}
+                          disabled={resolveMutation.isPending && resolveMutation.variables === fbId}
                         >
-                          Mark Resolved
+                          {resolveMutation.isPending && resolveMutation.variables === fbId ? "Saving..." : "Mark Resolved"}
                         </Button>
                       )}
                       <Button
@@ -911,7 +914,13 @@ function TeacherMiniCard({ teacher, isFav, onToggleFav }: { teacher: any; isFav:
             </div>
           )}
         </div>
-        <Button variant="ghost" size="icon" onClick={onToggleFav} className="shrink-0 h-9 w-9 rounded-xl hover:bg-amber-500/10">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onToggleFav}
+          aria-label={isFav ? "Remove favorite teacher" : "Favorite teacher"}
+          className="shrink-0 h-9 w-9 rounded-xl hover:bg-amber-500/10"
+        >
           <Star className={`h-4 w-4 transition-colors ${isFav ? "fill-amber-500 text-amber-500" : "text-muted-foreground"}`} />
         </Button>
       </CardContent>
@@ -976,6 +985,7 @@ export default function StudentHub() {
             <TabsTrigger
               key={tab.value}
               value={tab.value}
+              aria-label={tab.label}
               className="flex flex-col items-center gap-1 py-2.5 text-xs rounded-xl data-[state=active]:bg-background data-[state=active]:shadow-sm transition-all relative"
             >
               <tab.icon className="h-4 w-4" />

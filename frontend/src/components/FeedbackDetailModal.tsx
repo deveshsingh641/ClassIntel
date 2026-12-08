@@ -13,6 +13,7 @@ import type { Feedback } from "@shared/schema";
 import { useState, useEffect } from "react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface FeedbackDetailModalProps {
   feedback: Feedback | null;
@@ -26,6 +27,7 @@ export function FeedbackDetailModal({
   onClose,
 }: FeedbackDetailModalProps) {
   const { toast } = useToast();
+  const { user } = useAuth();
   const [analysis, setAnalysis] = useState<{
     sentiment: string;
     sentimentScore: number;
@@ -39,9 +41,14 @@ export function FeedbackDetailModal({
   useEffect(() => {
     setAnalysis(null);
     setAnalysisError(null);
-  }, [feedback?.id]);
+  }, [feedback?.id, isOpen]);
 
   if (!feedback) return null;
+
+  const isStaff = user?.role === "teacher" || user?.role === "admin";
+  const isOwnerStudent = user?.role === "student" && !!feedback.studentId && feedback.studentId === user.id;
+  const canAnalyze = isStaff || isOwnerStudent;
+  const canReply = isStaff || isOwnerStudent;
 
   const getRatingLabel = (rating: number) => {
     const labels: Record<number, string> = {
@@ -65,8 +72,12 @@ export function FeedbackDetailModal({
       queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
       toast({ title: "Feedback marked as read" });
       onClose();
-    } catch {
-      onClose();
+    } catch (err) {
+      toast({
+        title: "Failed to mark feedback as read",
+        description: err instanceof Error ? err.message : "Permission denied",
+        variant: "destructive",
+      });
     } finally {
       setAcknowledging(false);
     }
@@ -258,48 +269,50 @@ export function FeedbackDetailModal({
               <div className="flex justify-between items-center p-2 bg-background/50 rounded">
                 <span className="text-muted-foreground font-medium">Student:</span>
                 <code className="bg-muted px-2 py-1 rounded text-xs font-mono hover-scale">
-                  {feedback.isAnonymous ? "Anonymous" : feedback.studentId || "Verified"}
+                  {feedback.isAnonymous ? "Anonymous" : "Verified Student"}
                 </code>
               </div>
             </div>
 
-            <div className="mt-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-muted-foreground" />
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    AI Analysis
-                  </p>
-                </div>
-                <Button size="sm" variant="outline" disabled={analyzing} onClick={handleAnalyze}>
-                  {analyzing ? "Analyzing..." : "Analyze with AI"}
-                </Button>
-              </div>
-              {analysisError && (
-                <p className="text-xs text-red-500">
-                  {analysisError}
-                </p>
-              )}
-              {analysis && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                  <div className="p-2 rounded bg-background/60">
-                    <p className="text-muted-foreground font-medium">Sentiment</p>
-                    <p className="font-semibold capitalize">{analysis.sentiment}</p>
-                    <p className="text-[11px] text-muted-foreground">Score: {analysis.sentimentScore.toFixed(2)}</p>
-                  </div>
-                  <div className="p-2 rounded bg-background/60">
-                    <p className="text-muted-foreground font-medium">Quality Score</p>
-                    <p className="font-semibold">{analysis.qualityScore.toFixed(2)}/5</p>
-                  </div>
-                  <div className="p-2 rounded bg-background/60">
-                    <p className="text-muted-foreground font-medium">Keywords</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {analysis.keywords.length > 0 ? analysis.keywords.join(", ") : "None detected"}
+            {canAnalyze && (
+              <div className="mt-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Activity className="h-4 w-4 text-muted-foreground" />
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      AI Analysis
                     </p>
                   </div>
+                  <Button size="sm" variant="outline" disabled={analyzing} onClick={handleAnalyze}>
+                    {analyzing ? "Analyzing..." : "Analyze with AI"}
+                  </Button>
                 </div>
-              )}
-            </div>
+                {analysisError && (
+                  <p className="text-xs text-red-500">
+                    {analysisError}
+                  </p>
+                )}
+                {analysis && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="p-2 rounded bg-background/60">
+                      <p className="text-muted-foreground font-medium">Sentiment</p>
+                      <p className="font-semibold capitalize">{analysis.sentiment}</p>
+                      <p className="text-[11px] text-muted-foreground">Score: {analysis.sentimentScore.toFixed(2)}</p>
+                    </div>
+                    <div className="p-2 rounded bg-background/60">
+                      <p className="text-muted-foreground font-medium">Quality Score</p>
+                      <p className="font-semibold">{analysis.qualityScore.toFixed(2)}/5</p>
+                    </div>
+                    <div className="p-2 rounded bg-background/60">
+                      <p className="text-muted-foreground font-medium">Keywords</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {analysis.keywords.length > 0 ? analysis.keywords.join(", ") : "None detected"}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Replies Section */}
@@ -308,7 +321,7 @@ export function FeedbackDetailModal({
               <MessageSquare className="h-5 w-5 text-primary" />
               <h3 className="font-semibold">Discussion Thread</h3>
             </div>
-            <FeedbackThread feedbackId={feedback.id} feedbackComment={feedback.comment} />
+            <FeedbackThread feedbackId={feedback.id} feedbackComment={feedback.comment} showReplyForm={canReply} />
           </div>
 
           {/* Enhanced Action Buttons */}
@@ -320,14 +333,16 @@ export function FeedbackDetailModal({
             >
               Close
             </Button>
-            <Button
-              className="flex-1"
-              onClick={handleAcknowledge}
-              disabled={acknowledging}
-            >
-              <ThumbsUp className="h-4 w-4 mr-2" />
-              {acknowledging ? "Saving..." : feedback.readAt ? "Already Acknowledged" : "Acknowledge & Mark Read"}
-            </Button>
+            {isStaff && (
+              <Button
+                className="flex-1"
+                onClick={handleAcknowledge}
+                disabled={acknowledging || !!feedback.readAt}
+              >
+                <ThumbsUp className="h-4 w-4 mr-2" />
+                {acknowledging ? "Saving..." : feedback.readAt ? "Already Acknowledged" : "Acknowledge & Mark Read"}
+              </Button>
+            )}
           </div>
         </div>
       </DialogContent>

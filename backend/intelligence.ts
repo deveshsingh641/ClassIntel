@@ -87,11 +87,11 @@ export interface BatchSentimentResult {
  * with education-domain lexicon and weighted scoring.
  */
 export function analyzeSentiment(text: string): SentimentResult {
-  if (!text || !text.trim()) {
+  if (typeof text !== "string" || !text.trim()) {
     return {
       sentiment: "neutral",
       polarity: 0,
-      subjectivity: 0.5,
+      subjectivity: 0,
       confidence: 0,
       scores: { positive: 0.33, negative: 0.33, neutral: 0.34 },
       keywords: [],
@@ -99,24 +99,36 @@ export function analyzeSentiment(text: string): SentimentResult {
   }
 
   const lower = text.toLowerCase();
+  const tokens = lower.replace(/[^\w\s']/g, " ").split(/\s+/).filter(Boolean);
+  const negationWords = new Set(["not", "never", "no", "hardly", "barely", "don't", "doesn't", "didn't", "isn't", "wasn't", "aren't", "weren't", "cannot", "can't"]);
+  const hasPrecedingNegation = (word: string) => {
+    const idx = tokens.indexOf(word);
+    if (idx <= 0) return false;
+    return negationWords.has(tokens[idx - 1]) || (idx >= 2 && negationWords.has(tokens[idx - 2]));
+  };
+
   let domainScore = 0;
   const keywords: SentimentResult["keywords"] = [];
 
-  // Match positive words
+  // Match positive words (with negation inversion)
   for (const [word, score] of Object.entries(POSITIVE_EDU_WORDS)) {
     const regex = new RegExp(`\\b${word}\\b`, "i");
     if (regex.test(lower)) {
-      domainScore += score;
-      keywords.push({ word, impact: "positive", weight: score });
+      const negated = hasPrecedingNegation(word);
+      const effectiveScore = negated ? -score * 0.8 : score;
+      domainScore += effectiveScore;
+      keywords.push({ word: negated ? `not ${word}` : word, impact: negated ? "negative" : "positive", weight: Math.abs(effectiveScore) });
     }
   }
 
-  // Match negative words
+  // Match negative words (with negation dampening)
   for (const [word, score] of Object.entries(NEGATIVE_EDU_WORDS)) {
     const regex = new RegExp(`\\b${word}\\b`, "i");
     if (regex.test(lower)) {
-      domainScore += score; // score is already negative
-      keywords.push({ word, impact: "negative", weight: Math.abs(score) });
+      const negated = hasPrecedingNegation(word);
+      const effectiveScore = negated ? Math.abs(score) * 0.4 : score;
+      domainScore += effectiveScore;
+      keywords.push({ word: negated ? `not ${word}` : word, impact: negated ? "positive" : "negative", weight: Math.abs(effectiveScore) });
     }
   }
 
@@ -176,7 +188,8 @@ export function analyzeSentiment(text: string): SentimentResult {
  * Batch sentiment analysis with aggregate statistics.
  */
 export function batchSentiment(texts: string[]): BatchSentimentResult {
-  const results = texts.filter(t => t.trim()).map(t => analyzeSentiment(t));
+  const safeTexts = Array.isArray(texts) ? texts : [];
+  const results = safeTexts.filter(t => typeof t === "string" && t.trim()).map(t => analyzeSentiment(t));
 
   if (results.length === 0) {
     return {
@@ -316,7 +329,7 @@ export interface BatchTopicResult {
  * using keyword-cluster matching with confidence scoring.
  */
 export function extractTopics(text: string): TopicResult {
-  if (!text || !text.trim()) {
+  if (typeof text !== "string" || !text.trim()) {
     return { topics: [], tokens: [], topicCount: 0 };
   }
 
@@ -329,19 +342,11 @@ export function extractTopics(text: string): TopicResult {
     const matchedKeywords: string[] = [];
 
     for (const kw of topicData.keywords) {
-      if (kw.includes(" ")) {
-        // Multi-word keyword: direct substring match
-        if (lower.includes(kw)) {
-          score += 2;
-          matchedKeywords.push(kw);
-        }
-      } else {
-        // Single word: word boundary match
-        const regex = new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
-        if (regex.test(lower)) {
-          score += 1;
-          matchedKeywords.push(kw);
-        }
+      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+      const regex = new RegExp(`\\b${escaped}\\b`, "i");
+      if (regex.test(lower)) {
+        score += kw.includes(" ") ? 2 : 1;
+        matchedKeywords.push(kw);
       }
     }
 
@@ -371,26 +376,32 @@ export function extractTopics(text: string): TopicResult {
  * Batch topic extraction with frequency statistics.
  */
 export function batchTopicExtraction(texts: string[]): BatchTopicResult {
+  const safeTexts = Array.isArray(texts) ? texts : [];
   const topicCounts: Record<string, number> = {};
-  const topicDetails: Record<string, { label: string; icon: string; totalMentions: number; confidenceSum: number }> = {};
+  const topicDetails: Record<string, { label: string; icon: string; totalMentions: number; confidenceSum: number; negMentions: number; polaritySum: number }> = {};
   const perFeedback: TopicResult[] = [];
   let processedCount = 0;
 
-  for (const text of texts) {
-    if (!text.trim()) continue;
+  for (const text of safeTexts) {
+    if (typeof text !== "string" || !text.trim()) continue;
     processedCount++;
 
     const result = extractTopics(text);
+    const sentiment = analyzeSentiment(text);
     perFeedback.push(result);
 
     for (const topic of result.topics) {
       const key = topic.topic;
       topicCounts[key] = (topicCounts[key] || 0) + 1;
       if (!topicDetails[key]) {
-        topicDetails[key] = { label: topic.label, icon: topic.icon, totalMentions: 0, confidenceSum: 0 };
+        topicDetails[key] = { label: topic.label, icon: topic.icon, totalMentions: 0, confidenceSum: 0, negMentions: 0, polaritySum: 0 };
       }
       topicDetails[key].totalMentions++;
       topicDetails[key].confidenceSum += topic.confidence;
+      topicDetails[key].polaritySum += sentiment.polarity;
+      if (sentiment.sentiment !== "positive") {
+        topicDetails[key].negMentions++;
+      }
     }
   }
 
@@ -410,7 +421,14 @@ export function batchTopicExtraction(texts: string[]): BatchTopicResult {
     })
     .sort((a, b) => b.count - a.count);
 
-  const weakAreas = frequency.slice(0, 5).map(f => f.label);
+  const negativeTopics = frequency
+    .filter((f) => {
+      const d = topicDetails[f.topic];
+      return d && (d.negMentions > 0 || d.polaritySum / d.totalMentions < 0.15);
+    })
+    .map((f) => f.label);
+
+  const weakAreas = (negativeTopics.length > 0 ? negativeTopics : frequency.map((f) => f.label)).slice(0, 5);
 
   return {
     frequency,
@@ -505,7 +523,10 @@ export function generateSuggestions(
   teacherName: string = "Teacher",
   subject: string = "General"
 ): SuggestionResult {
-  if (!feedbackTexts || feedbackTexts.length === 0) {
+  const cleanTexts = (Array.isArray(feedbackTexts) ? feedbackTexts : []).filter(
+    (t) => typeof t === "string" && t.trim().length > 0
+  );
+  if (cleanTexts.length === 0) {
     return {
       suggestions: [],
       sentimentOverview: { total: 0, positive: 0, negative: 0, neutral: 0, positivePercent: 0, negativePercent: 0, neutralPercent: 0, avgPolarity: 0 },
@@ -517,14 +538,18 @@ export function generateSuggestions(
   }
 
   // Run analyses
-  const sentimentData = batchSentiment(feedbackTexts);
-  const topicData = batchTopicExtraction(feedbackTexts);
+  const sentimentData = batchSentiment(cleanTexts);
+  const topicData = batchTopicExtraction(cleanTexts);
 
-  // Generate suggestions based on detected topics
+  // Prioritize topics tied to weak/constructive feedback rather than purely positive comments
+  const weakSet = new Set(topicData.weakAreas);
+  const candidateTopics = topicData.frequency.filter((tf) => weakSet.has(tf.label));
+  const topicsForSuggestions = candidateTopics.length > 0 ? candidateTopics : topicData.frequency;
+
   const suggestions: SuggestionItem[] = [];
   const seen = new Set<string>();
 
-  for (const topicFreq of topicData.frequency) {
+  for (const topicFreq of topicsForSuggestions) {
     const templates = SUGGESTION_TEMPLATES[topicFreq.topic];
     if (!templates) continue;
 
@@ -543,7 +568,6 @@ export function generateSuggestions(
     }
   }
 
-  // Add sentiment-based suggestions
   const agg = sentimentData.aggregate;
   if (agg.negativePercent > 50) {
     suggestions.unshift({
@@ -566,13 +590,11 @@ export function generateSuggestions(
     });
   }
 
-  // Sort by priority
   const priorityOrder: Record<string, number> = { high: 0, medium: 1, low: 2 };
   suggestions.sort((a, b) => (priorityOrder[a.priority] ?? 1) - (priorityOrder[b.priority] ?? 1));
 
-  // Build summary
-  const topTopics = topicData.frequency.slice(0, 3).map(t => t.label);
-  const summaryParts = [`Analysis of ${feedbackTexts.length} feedback entries for ${teacherName} (${subject}).`];
+  const topTopics = topicData.frequency.slice(0, 3).map((t) => t.label);
+  const summaryParts = [`Analysis of ${cleanTexts.length} feedback entries for ${teacherName} (${subject}).`];
   if (topTopics.length > 0) {
     summaryParts.push(`Most discussed areas: ${topTopics.join(", ")}.`);
   }
@@ -621,27 +643,36 @@ export function polishFeedback(comment: string): string {
     }
   }
 
-  // 2. Map specific key terms if present in a slightly longer comment
-  let hasNegativeMatch = false;
+  // 2. Map specific improvement needs only when constructive/negative intent is detected
+  const sentimentInfo = analyzeSentiment(trimmed);
+  const critiqueMarkers = [
+    "too fast", "too slow", "rushed", "boring", "monotone", "unclear", "confusing", "confused",
+    "hard to", "difficult", "need more", "needs more", "more examples", "no slides", "no notes",
+    "missing", "lack", "could be", "should be", "improve", "better"
+  ];
+  const hasCritiqueIntent =
+    sentimentInfo.sentiment === "negative" ||
+    critiqueMarkers.some((marker) => lower.includes(marker));
 
   const mapping = [
-    { keys: ["fast", "speed", "rushed", "pace"], improvement: "adjusting the pacing to allow more time for questions" },
-    { keys: ["clear", "explain", "explanation", "understand"], improvement: "providing clearer explanations of complex concepts" },
+    { keys: ["fast", "speed", "rushed", "too slow"], improvement: "adjusting the pacing to allow more time for questions" },
+    { keys: ["unclear", "confusing", "confused", "hard to follow", "hard to understand"], improvement: "providing clearer explanations of complex concepts" },
     { keys: ["example", "practical", "real world", "demo"], improvement: "incorporating more practical real-world examples and live demos" },
-    { keys: ["boring", "engaging", "interactive", "monotone"], improvement: "increasing class engagement through interactive polls or group discussions" },
-    { keys: ["slide", "note", "resource", "material"], improvement: "sharing slides and reference notes prior to the lectures" }
+    { keys: ["boring", "monotone", "dull"], improvement: "increasing class engagement through interactive polls or group discussions" },
+    { keys: ["slide", "note", "resource", "material", "no slides"], improvement: "sharing slides and reference notes prior to the lectures" }
   ];
 
-  const matchedImprovements: string[] = [];
-  for (const item of mapping) {
-    if (item.keys.some(k => lower.includes(k))) {
-      matchedImprovements.push(item.improvement);
-      hasNegativeMatch = true;
+  if (hasCritiqueIntent) {
+    const matchedImprovements: string[] = [];
+    for (const item of mapping) {
+      if (item.keys.some((k) => lower.includes(k))) {
+        matchedImprovements.push(item.improvement);
+      }
     }
-  }
 
-  if (hasNegativeMatch && matchedImprovements.length > 0) {
-    return `While the course content is comprehensive, I believe the class experience could be enhanced by ${matchedImprovements.join(" and ")}.`;
+    if (matchedImprovements.length > 0) {
+      return `While the course content is comprehensive, I believe the class experience could be enhanced by ${matchedImprovements.join(" and ")}.`;
+    }
   }
 
   // 3. For already long / verbose feedback, do simple polishing (capitalization, cleanup of informal text, replacement of abusive/harsh terms)
@@ -652,8 +683,8 @@ export function polishFeedback(comment: string): string {
     "prof": "professor",
     "ppt": "lecture slides",
     "hw": "assignments",
-    "terrible": "in need of enhancement",
-    "bad": "needing improvement",
+    "terrible": "unsatisfactory",
+    "bad": "unsatisfactory",
     "stupid": "unclear",
     "boring": "less interactive",
     "hate": "would prefer improvements in",
@@ -719,48 +750,48 @@ export function isDoubtOrQuestion(text: string): boolean {
 }
 
 export function generateDoubtReplies(doubtText: string): string[] {
-  const clean = doubtText.toLowerCase().trim();
-  
+  const clean = (typeof doubtText === "string" ? doubtText : "").toLowerCase().trim();
+  const hasWord = (w: string) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(clean);
   const templates: string[] = [];
 
-  // Match notes / study queries
-  if (clean.includes("note") || clean.includes("notes") || clean.includes("study") || clean.includes("prepare")) {
+  // Match notes / study queries (course-agnostic)
+  if (hasWord("note") || hasWord("notes") || hasWord("study") || hasWord("prepare")) {
     templates.push(
-      "Thank you for the question. When making notes for data analytics, focus on key concepts like data cleaning, visualization, and modeling. Try summarizing the mathematical formulas and creating step-by-step guides for coding tasks.",
-      "I recommend structuring your notes by key topics (e.g., descriptive vs. inferential statistics) and keeping a list of common code snippets. We can also review note-taking strategies in our next class.",
-      "To study data analytics effectively, I suggest building practice cheat-sheets for Python/R libraries and reviewing the slide decks uploaded in the Course Documents section."
+      "Thank you for the question. Focus on summarizing the core definitions, key theorems or workflows, and worked examples from each lecture module.",
+      "I recommend organizing your study notes by weekly syllabus topic and reviewing the course materials uploaded in the Study Assistant section.",
+      "Building concise concept summaries alongside solved practice problems is one of the most effective ways to prepare for class discussions."
     );
   }
   // Match python / code / programming / bug / error
-  else if (clean.includes("python") || clean.includes(" r ") || clean.includes("code") || clean.includes("programming") || clean.includes("syntax") || clean.includes("error") || clean.includes("bug")) {
+  if (templates.length < 3 && (hasWord("python") || hasWord("code") || hasWord("programming") || hasWord("syntax") || hasWord("error") || hasWord("bug"))) {
     templates.push(
-      "For programming or syntax issues, check the exact error message and traceback. Print intermediate values to debug where the logic fails.",
-      "Please review the sample scripts in the course resources. If you are still facing compile or runtime errors, feel free to schedule a quick screen-sharing session.",
-      "Make sure your dependencies and library versions are correctly set up. You can also paste the code snippet on the class forum for collective debugging."
+      "For programming or syntax issues, inspect the full stack trace and isolate the failing step with a minimal reproducible input.",
+      "Please review the reference examples shared in the course documents. If the runtime or compiler error persists, bring your snippet to office hours.",
+      "Verify your runtime environment and package versions first, then walk through the logic line-by-line or test edge inputs."
     );
   }
   // Match exam / test / quiz / midterm / grades
-  else if (clean.includes("exam") || clean.includes("test") || clean.includes("quiz") || clean.includes("midterm") || clean.includes("grade")) {
+  if (templates.length < 3 && (hasWord("exam") || hasWord("test") || hasWord("quiz") || hasWord("midterm") || hasWord("grade"))) {
     templates.push(
-      "To prepare for the upcoming assessment, focus on the practice quizzes and homework assignments. I'll also host a review session prior to the exam.",
-      "The exam will cover all topics up to the current week. Focus on core concepts, algorithms, and interpretation of results.",
-      "I recommend reviewing the lecture summaries and the self-assessment guides provided in the student portal."
+      "To prepare for the upcoming assessment, prioritize active practice quizzes, assignment solutions, and core concepts covered up to this week.",
+      "Focus on understanding why an approach works rather than rote memorization, and review the feedback from prior formative quizzes.",
+      "I recommend reviewing the published lecture summaries and bringing any remaining conceptual questions before the review session."
     );
   }
   // Match project / assignment / homework / lab / task
-  else if (clean.includes("project") || clean.includes("assignment") || clean.includes("homework") || clean.includes("task") || clean.includes("lab")) {
+  if (templates.length < 3 && (hasWord("project") || hasWord("assignment") || hasWord("homework") || hasWord("task") || hasWord("lab"))) {
     templates.push(
-      "For the project/assignment, ensure you follow the rubric criteria carefully. It is crucial to document your analysis methodology and explain your conclusions.",
-      "If you're stuck on the assignment, check the discussion board for hints, or drop by during office hours for guidance.",
-      "Make sure to submit your project codebase along with the final report. Let me know if you run into specific roadblocks."
+      "For the assignment, carefully check every rubric requirement and explain the reasoning behind your methodology and results.",
+      "If you hit a blocker, isolate which input or requirement triggers the issue and share what you have tried during office hours.",
+      "Be sure to validate boundary and empty-input cases before finalizing your submission."
     );
   }
   // Match data / analytics / statistics / dataset
-  else if (clean.includes("data") || clean.includes("analytics") || clean.includes("stat")) {
+  if (templates.length < 3 && (hasWord("data") || hasWord("analytics") || hasWord("statistics") || hasWord("dataset"))) {
     templates.push(
-      "When working on data analytics tasks, start by checking for missing values, profiling the data, and selecting relevant features.",
-      "I've uploaded a supplementary guide on analytics workflows in the Course Documents. It covers basic exploratory data analysis (EDA).",
-      "Focus on understanding the practical business implications of the analytical models rather than just the mathematical formulas."
+      "When working on analytical tasks, start by validating missing values, checking distributions, and verifying assumptions before choosing a model.",
+      "Review the exploratory workflow guides in Course Documents and compare baseline metrics against your final model output.",
+      "Focus on interpreting what the numerical results imply in context rather than reporting raw metrics alone."
     );
   }
 

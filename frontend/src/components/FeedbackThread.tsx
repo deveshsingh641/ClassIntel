@@ -120,7 +120,9 @@ export function FeedbackThread({ feedbackId, showReplyForm = true, feedbackComme
                           {reply.userRole}
                         </Badge>
                         <span className="text-xs text-muted-foreground">
-                          {formatDistanceToNow(new Date(reply.createdAt), { addSuffix: true })}
+                          {reply.createdAt && !isNaN(new Date(reply.createdAt).getTime())
+                            ? formatDistanceToNow(new Date(reply.createdAt), { addSuffix: true })
+                            : "recently"}
                         </span>
                       </div>
                       <p className="text-sm text-foreground whitespace-pre-wrap">{reply.content}</p>
@@ -133,6 +135,7 @@ export function FeedbackThread({ feedbackId, showReplyForm = true, feedbackComme
                       className="h-8 w-8 text-destructive hover:text-destructive"
                       onClick={() => deleteMutation.mutate(reply.id)}
                       disabled={deleteMutation.isPending}
+                      aria-label="Delete reply"
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>

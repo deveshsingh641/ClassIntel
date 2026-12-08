@@ -58,7 +58,10 @@ function StudentPerformance() {
         method: "POST",
         headers: getHeaders(),
       });
-      if (!res.ok) throw new Error((await res.json()).error);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to predict performance");
+      }
       return res.json();
     },
     onSuccess: () => {
@@ -74,7 +77,7 @@ function StudentPerformance() {
     { metric: "Attendance", value: performance.attendance || 0 },
     { metric: "Quiz Avg", value: performance.quizAverage || 0 },
     { metric: "Engagement", value: performance.engagementScore || 0 },
-    { metric: "Assignments", value: performance.assignmentsTotal > 0 ? Math.round((performance.assignmentsSubmitted / performance.assignmentsTotal) * 100) : 0 },
+    { metric: "Assignments", value: performance.assignmentsTotal > 0 ? Math.min(100, Math.round((performance.assignmentsSubmitted / performance.assignmentsTotal) * 100)) : 0 },
   ] : [];
 
   const gradeColor: Record<string, string> = {
@@ -214,17 +217,17 @@ function StudentPerformance() {
                 </div>
                 <div className="w-full space-y-2 text-sm">
                   {[
-                    { label: "Attendance", weight: "30%", value: performance.attendance || 0 },
-                    { label: "Quiz Avg", weight: "30%", value: performance.quizAverage || 0 },
-                    { label: "Feedback", weight: "20%", value: Math.max(0, Math.min(100, ((performance.feedbackSentiment ?? 0) + 1) * 50)) },
-                    { label: "Assignments", weight: "20%", value: performance.assignmentsTotal > 0 ? Math.round((performance.assignmentsSubmitted / performance.assignmentsTotal) * 100) : 0 },
+                    { label: "Attendance (35%)", value: performance.attendance ?? 0 },
+                    { label: "Quiz Avg (35%)", value: performance.quizAverage ?? 0 },
+                    { label: "Engagement Score", value: performance.engagementScore ?? 0 },
+                    { label: "Assignments", value: performance.assignmentsTotal > 0 ? Math.min(100, Math.round((performance.assignmentsSubmitted / performance.assignmentsTotal) * 100)) : 0 },
                   ].map((m) => (
                     <div key={m.label} className="flex items-center gap-2">
-                      <span className="text-muted-foreground w-20 text-left text-xs">{m.label}</span>
+                      <span className="text-muted-foreground w-28 text-left text-xs">{m.label}</span>
                       <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
                         <div className="h-full rounded-full bg-primary" style={{ width: `${m.value}%` }} />
                       </div>
-                      <span className="text-xs font-mono font-medium w-8 text-right">{Math.round(m.value)}%</span>
+                      <span className="text-xs font-mono font-medium w-9 text-right">{Math.round(m.value)}%</span>
                     </div>
                   ))}
                 </div>
@@ -242,9 +245,17 @@ function StudentPerformance() {
               <CardContent>
                 <ResponsiveContainer width="100%" height={300}>
                   <RadarChart data={radarData}>
-                    <PolarGrid />
-                    <PolarAngleAxis dataKey="metric" tick={{ fontSize: 12 }} />
-                    <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fontSize: 10 }} />
+                    <PolarGrid stroke="hsl(var(--border))" />
+                    <PolarAngleAxis dataKey="metric" tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                    <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "hsl(var(--popover))",
+                        borderColor: "hsl(var(--border))",
+                        borderRadius: "var(--radius)",
+                        color: "hsl(var(--popover-foreground))",
+                      }}
+                    />
                     <Radar
                       name="Score"
                       dataKey="value"
@@ -295,19 +306,19 @@ function StudentPerformance() {
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <MetricBar label="Attendance" value={performance.attendance} />
-                <MetricBar label="Quiz Average" value={performance.quizAverage} />
-                <MetricBar label="Engagement" value={performance.engagementScore} />
+                <MetricBar label="Attendance" value={performance.attendance ?? 0} />
+                <MetricBar label="Quiz Average" value={performance.quizAverage ?? 0} />
+                <MetricBar label="Engagement" value={performance.engagementScore ?? 0} />
                 <MetricBar
                   label="Assignments"
-                  value={performance.assignmentsTotal > 0 ? Math.round((performance.assignmentsSubmitted / performance.assignmentsTotal) * 100) : 0}
+                  value={performance.assignmentsTotal > 0 ? Math.min(100, Math.round((performance.assignmentsSubmitted / performance.assignmentsTotal) * 100)) : 0}
                 />
               </div>
             </CardContent>
           </Card>
 
           <p className="text-xs text-muted-foreground text-center">
-            Last updated: {new Date(performance.predictedAt).toLocaleString()}
+            Last updated: {performance.predictedAt ? new Date(performance.predictedAt).toLocaleString() : "Just generated"}
           </p>
         </>
       )}
@@ -411,8 +422,8 @@ function TeacherPerformanceView() {
             <ResponsiveContainer width="100%" height={250}>
               <BarChart data={gradeDistribution}>
                 <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
-                <XAxis dataKey="grade" />
-                <YAxis allowDecimals={false} />
+                <XAxis dataKey="grade" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+                <YAxis allowDecimals={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: "hsl(var(--popover))",

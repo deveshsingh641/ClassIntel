@@ -48,7 +48,7 @@ function TeacherQuizView() {
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("");
-  const [duration, setDuration] = useState(30);
+  const [duration, setDuration] = useState("30");
   const [questions, setQuestions] = useState<Array<{
     question: string;
     options: string[];
@@ -84,7 +84,8 @@ function TeacherQuizView() {
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const safeDuration = Math.max(1, Math.min(180, Number(duration) || 30));
+      const parsed = parseInt(duration, 10);
+      const safeDuration = Math.max(1, Math.min(180, Number.isFinite(parsed) && parsed > 0 ? parsed : 30));
       const res = await fetch(`${API}/api/quizzes`, {
         method: "POST",
         headers: getHeaders(),
@@ -102,6 +103,7 @@ function TeacherQuizView() {
       setShowCreate(false);
       setTitle("");
       setSubject("");
+      setDuration("30");
       setQuestions(createBlankQuestions());
     },
     onError: (err: Error) => {
@@ -184,8 +186,9 @@ function TeacherQuizView() {
                 <Input
                   type="number"
                   placeholder="Duration (min)"
+                  aria-label="Quiz duration in minutes"
                   value={duration}
-                  onChange={(e) => setDuration(Math.max(1, Math.min(180, Number(e.target.value) || 1)))}
+                  onChange={(e) => setDuration(e.target.value)}
                   min={1}
                   max={180}
                 />
@@ -207,7 +210,12 @@ function TeacherQuizView() {
                         placeholder="Points"
                       />
                       {questions.length > 1 && (
-                        <Button variant="ghost" size="icon" onClick={() => removeQuestion(qIndex)}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => removeQuestion(qIndex)}
+                          aria-label={`Remove question ${qIndex + 1}`}
+                        >
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
                       )}
@@ -246,12 +254,12 @@ function TeacherQuizView() {
               <Button variant="outline" onClick={addQuestion} className="gap-2">
                 <Plus className="h-4 w-4" /> Add Question
               </Button>
-              <Button
-                onClick={() => createMutation.mutate()}
-                disabled={createMutation.isPending || !title.trim() || !subject.trim() || questions.some(q => !q.question.trim() || q.options.some(o => !o.trim()))}
-              >
-                {createMutation.isPending ? "Creating..." : "Create Quiz"}
-              </Button>
+                <Button
+                  onClick={() => createMutation.mutate()}
+                  disabled={createMutation.isPending || !title.trim() || !subject.trim() || questions.some(q => !q.question.trim() || q.options.some(o => !o.trim()) || !Number.isFinite(q.points) || q.points < 1)}
+                >
+                  {createMutation.isPending ? "Creating..." : "Create Quiz"}
+                </Button>
             </div>
           </CardContent>
         </Card>
@@ -296,7 +304,10 @@ function TeacherQuizView() {
                     <Button
                       variant="outline"
                       size="sm"
+                      disabled={toggleMutation.isPending}
                       onClick={() => toggleMutation.mutate(quiz._id || quiz.id)}
+                      aria-label={quiz.isActive ? `Close quiz ${quiz.title}` : `Activate quiz ${quiz.title}`}
+                      title={quiz.isActive ? "Close quiz" : "Activate quiz"}
                     >
                       {quiz.isActive ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </Button>
@@ -367,12 +378,17 @@ function TeacherQuizView() {
                           <div className="flex items-center gap-2">
                             <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
                               <div
-                                className={`h-full rounded-full ${a.cheatingScore >= 60 ? "bg-red-500" : a.cheatingScore >= 30 ? "bg-yellow-500" : "bg-green-500"}`}
-                                style={{ width: `${a.cheatingScore}%` }}
+                                className={`h-full rounded-full ${(a.cheatingScore ?? 0) >= 60 ? "bg-red-500" : (a.cheatingScore ?? 0) >= 30 ? "bg-yellow-500" : "bg-green-500"}`}
+                                style={{ width: `${a.cheatingScore ?? 0}%` }}
                               />
                             </div>
-                            <span className="text-xs">{a.cheatingScore}%</span>
+                            <span className="text-xs">{a.cheatingScore ?? 0}%</span>
                           </div>
+                          {Array.isArray(a.cheatingFlags) && a.cheatingFlags.length > 0 && (
+                            <p className="text-[10px] text-destructive mt-0.5 truncate max-w-[160px]" title={a.cheatingFlags.join(", ")}>
+                              {a.cheatingFlags.join(", ")}
+                            </p>
+                          )}
                         </td>
                         <td className="p-3">
                           {a.isFlagged ? (
@@ -410,8 +426,10 @@ function StudentQuizView() {
   const [copyPasteAttempts, setCopyPasteAttempts] = useState(0);
   const [rightClickAttempts, setRightClickAttempts] = useState(0);
   const [quizResult, setQuizResult] = useState<any>(null);
+  const [isSubmittingQuiz, setIsSubmittingQuiz] = useState(false);
   const timerRef = useRef<any>(null);
   const submitQuizRef = useRef<(() => void) | null>(null);
+  const isSubmittingRef = useRef(false);
 
   const { data: quizzesRaw = [], isLoading: quizzesLoading, isError: quizzesError } = useQuery({
     queryKey: ["/api/quizzes"],
@@ -459,27 +477,31 @@ function StudentQuizView() {
     };
   }, [activeQuiz]);
 
-  // Timer keyed on active quiz identity only so interval stays stable
+  // Timer keyed on active quiz identity using timestamp deadline so StrictMode & tab sleep don't drift
   const activeQuizKey = activeQuiz?._id || activeQuiz?.id || null;
+  const endTimeRef = useRef<number>(0);
   useEffect(() => {
     if (!activeQuizKey) return;
     timerRef.current = setInterval(() => {
-      setTimeLeft(prev => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current);
-          submitQuizRef.current?.();
-          return 0;
-        }
-        return prev - 1;
-      });
+      const remaining = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 0) {
+        clearInterval(timerRef.current);
+        submitQuizRef.current?.();
+      }
     }, 1000);
     return () => clearInterval(timerRef.current);
   }, [activeQuizKey]);
 
   const startQuiz = (quiz: any) => {
-    setActiveQuiz(quiz);
-    setAnswers(new Array(quiz.questions.length).fill(-1));
-    setTimeLeft(quiz.duration * 60);
+    const safeQuestions = Array.isArray(quiz.questions) ? quiz.questions : [];
+    const safeDuration = Number.isFinite(Number(quiz.duration)) && Number(quiz.duration) > 0 ? Number(quiz.duration) : 30;
+    isSubmittingRef.current = false;
+    setIsSubmittingQuiz(false);
+    setActiveQuiz({ ...quiz, questions: safeQuestions, duration: safeDuration });
+    setAnswers(new Array(safeQuestions.length).fill(-1));
+    endTimeRef.current = Date.now() + safeDuration * 60 * 1000;
+    setTimeLeft(safeDuration * 60);
     setTabSwitches(0);
     setCopyPasteAttempts(0);
     setRightClickAttempts(0);
@@ -487,7 +509,9 @@ function StudentQuizView() {
   };
 
   const submitQuiz = useCallback(async () => {
-    if (!activeQuiz) return;
+    if (!activeQuiz || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setIsSubmittingQuiz(true);
     clearInterval(timerRef.current);
     try {
       const res = await fetch(`${API}/api/quizzes/${activeQuiz._id || activeQuiz.id}/submit`, {
@@ -501,14 +525,17 @@ function StudentQuizView() {
           suspiciousTimePatterns: 0,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to submit quiz");
       setQuizResult(data);
       setActiveQuiz(null);
       queryClient.invalidateQueries({ queryKey: ["/api/quizzes"] });
       toast({ title: "Quiz Submitted!", description: `Score: ${data.percentage}%` });
     } catch (err: any) {
       toast({ title: "Error", description: err.message, variant: "destructive" });
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmittingQuiz(false);
     }
   }, [activeQuiz, answers, tabSwitches, copyPasteAttempts, rightClickAttempts, queryClient, toast]);
 
@@ -580,13 +607,23 @@ function StudentQuizView() {
           </Card>
         ))}
 
-        <div className="flex justify-end sticky bottom-4">
+        <div className="flex items-center justify-between gap-4 sticky bottom-4 bg-background/90 backdrop-blur p-3 rounded-lg border">
+          <span className="text-xs text-muted-foreground">
+            Answered {answers.filter((a) => a >= 0).length} of {activeQuiz.questions.length}
+          </span>
           <Button
             size="lg"
-            onClick={submitQuiz}
+            onClick={() => {
+              const unanswered = answers.filter((a) => a < 0).length;
+              if (unanswered > 0 && !window.confirm(`You have ${unanswered} unanswered question(s). Submit anyway?`)) {
+                return;
+              }
+              submitQuiz();
+            }}
+            disabled={isSubmittingQuiz}
             className="gap-2 shadow-lg"
           >
-            <CheckCircle className="h-5 w-5" /> Submit Quiz
+            <CheckCircle className="h-5 w-5" /> {isSubmittingQuiz ? "Submitting..." : "Submit Quiz"}
           </Button>
         </div>
       </div>

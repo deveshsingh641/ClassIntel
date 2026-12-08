@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { AlertTriangle, ChevronDown, ChevronUp, ShieldAlert, ShieldCheck, User } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, ShieldAlert, ShieldCheck, User, X } from "lucide-react";
 
 interface StudentRisk {
   studentName: string;
@@ -46,8 +46,8 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
   const { toast } = useToast();
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
-  const [newStudents, setNewStudents] = useState<{ name: string; attendance: string; marks: string }[]>([
-    { name: "", attendance: "75", marks: "50" },
+  const [newStudents, setNewStudents] = useState<{ name: string; attendance: string; marks: string; engagementScore: string }[]>([
+    { name: "", attendance: "75", marks: "50", engagementScore: "65" },
   ]);
 
   const { data: riskData, isLoading, isError } = useQuery<RiskData>({
@@ -62,7 +62,7 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/intelligence/risk/${teacherId}`] });
       setShowAddForm(false);
-      setNewStudents([{ name: "", attendance: "75", marks: "50" }]);
+      setNewStudents([{ name: "", attendance: "75", marks: "50", engagementScore: "65" }]);
       toast({ title: "Risk assessment updated" });
     },
     onError: (err: Error) => {
@@ -70,8 +70,41 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
     },
   });
 
+  const syncCohortMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("GET", "/api/performance/all");
+      const perfs: any[] = await res.json();
+      if (!Array.isArray(perfs) || perfs.length === 0) {
+        throw new Error("No evaluated student performance records found yet.");
+      }
+      const mapped = perfs.map((p) => ({
+        name: p.studentName || "Student",
+        attendance: Number(p.attendance ?? 75),
+        marks: Number(p.quizAverage ?? 50),
+        engagementScore: Number(p.engagementScore ?? 50),
+      }));
+      const saveRes = await apiRequest("POST", `/api/intelligence/risk/${teacherId}`, { students: mapped });
+      return saveRes.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: [`/api/intelligence/risk/${teacherId}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
+      toast({
+        title: "Cohort synced",
+        description: `Evaluated ${data.count ?? 0} students from live attendance, quiz, and engagement telemetry.`,
+      });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Sync failed", description: err.message, variant: "destructive" });
+    },
+  });
+
   const addStudentRow = () => {
-    setNewStudents([...newStudents, { name: "", attendance: "75", marks: "50" }]);
+    setNewStudents([...newStudents, { name: "", attendance: "75", marks: "50", engagementScore: "65" }]);
+  };
+
+  const removeStudentRow = (idx: number) => {
+    setNewStudents((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const updateStudent = (idx: number, field: string, value: string) => {
@@ -82,16 +115,24 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
 
   const submitPrediction = () => {
     const valid = newStudents.filter(s => s.name.trim());
-    if (valid.length === 0) return;
+    if (valid.length === 0) {
+      toast({
+        title: "Missing student data",
+        description: "Please enter at least one student name.",
+        variant: "destructive",
+      });
+      return;
+    }
     predictMutation.mutate(
       valid.map(s => {
         const parsedAtt = parseFloat(s.attendance);
         const parsedMarks = parseFloat(s.marks);
+        const parsedEng = parseFloat(s.engagementScore);
         return {
           name: s.name.trim(),
           attendance: Number.isFinite(parsedAtt) ? parsedAtt : 75,
           marks: Number.isFinite(parsedMarks) ? parsedMarks : 50,
-          engagementScore: 50,
+          engagementScore: Number.isFinite(parsedEng) ? parsedEng : 50,
         };
       })
     );
@@ -123,9 +164,19 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
             </CardTitle>
             <CardDescription>AI-powered student risk assessment</CardDescription>
           </div>
-          <Button variant="outline" size="sm" onClick={() => setShowAddForm(!showAddForm)}>
-            {showAddForm ? "Cancel" : "+ Add Students"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => syncCohortMutation.mutate()}
+              disabled={syncCohortMutation.isPending}
+            >
+              {syncCohortMutation.isPending ? "Syncing..." : "Sync Live Cohort"}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setShowAddForm(!showAddForm)}>
+              {showAddForm ? "Cancel" : "+ Add Students"}
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent>
@@ -133,29 +184,57 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
         {showAddForm && (
           <div className="mb-6 p-4 border rounded-lg bg-muted/50 space-y-3">
             <p className="text-sm font-medium">Enter student data for risk prediction:</p>
+            <div className="hidden sm:grid grid-cols-4 gap-2 text-[11px] font-medium text-muted-foreground px-0.5 pr-10">
+              <span>Student Name</span>
+              <span>Attendance %</span>
+              <span>Marks %</span>
+              <span>Engagement %</span>
+            </div>
             {newStudents.map((s, idx) => (
-              <div key={idx} className="grid grid-cols-3 gap-2">
-                <Input
-                  placeholder="Student name"
-                  value={s.name}
-                  onChange={e => updateStudent(idx, "name", e.target.value)}
-                />
-                <Input
-                  placeholder="Attendance %"
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={s.attendance}
-                  onChange={e => updateStudent(idx, "attendance", e.target.value)}
-                />
-                <Input
-                  placeholder="Marks %"
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={s.marks}
-                  onChange={e => updateStudent(idx, "marks", e.target.value)}
-                />
+              <div key={idx} className="flex items-center gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 flex-1">
+                  <Input
+                    placeholder="Student name"
+                    value={s.name}
+                    onChange={e => updateStudent(idx, "name", e.target.value)}
+                  />
+                  <Input
+                    placeholder="Attendance %"
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={s.attendance}
+                    onChange={e => updateStudent(idx, "attendance", e.target.value)}
+                  />
+                  <Input
+                    placeholder="Marks %"
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={s.marks}
+                    onChange={e => updateStudent(idx, "marks", e.target.value)}
+                  />
+                  <Input
+                    placeholder="Engagement %"
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={s.engagementScore}
+                    onChange={e => updateStudent(idx, "engagementScore", e.target.value)}
+                  />
+                </div>
+                {newStudents.length > 1 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                    onClick={() => removeStudentRow(idx)}
+                    aria-label={`Remove student row ${idx + 1}`}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                )}
               </div>
             ))}
             <div className="flex gap-2">
@@ -231,11 +310,24 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
                       <td className="text-center py-2.5 px-2">{student.components?.attendance?.value ?? "-"}%</td>
                       <td className="text-center py-2.5 px-2">{student.components?.marks?.value ?? "-"}%</td>
                       <td className="text-center py-2.5 px-2">
-                        {expandedRow === student.studentName ? (
-                          <ChevronUp className="h-4 w-4" />
-                        ) : (
-                          <ChevronDown className="h-4 w-4" />
-                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7"
+                          aria-label={expandedRow === student.studentName ? `Collapse details for ${student.studentName}` : `Expand details for ${student.studentName}`}
+                          aria-expanded={expandedRow === student.studentName}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setExpandedRow(expandedRow === student.studentName ? null : student.studentName);
+                          }}
+                        >
+                          {expandedRow === student.studentName ? (
+                            <ChevronUp className="h-4 w-4" />
+                          ) : (
+                            <ChevronDown className="h-4 w-4" />
+                          )}
+                        </Button>
                       </td>
                     </tr>
                     {expandedRow === student.studentName && (

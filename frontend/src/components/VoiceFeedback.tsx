@@ -10,7 +10,10 @@ interface VoiceFeedbackProps {
 
 export function VoiceFeedback({ onTranscript, disabled }: VoiceFeedbackProps) {
   const [isRecording, setIsRecording] = useState(false);
-  const [isSupported, setIsSupported] = useState(true);
+  const [isSupported, setIsSupported] = useState(() =>
+    typeof window !== "undefined" &&
+    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
+  );
   const [transcript, setTranscript] = useState("");
   const [interimText, setInterimText] = useState("");
   const recognitionRef = useRef<any>(null);
@@ -74,14 +77,23 @@ export function VoiceFeedback({ onTranscript, disabled }: VoiceFeedbackProps) {
     };
 
     recognitionRef.current = recognition;
-    recognition.start();
-    setIsRecording(true);
-    setTranscript("");
+    try {
+      recognition.start();
+      setIsRecording(true);
+      setTranscript("");
+    } catch (err) {
+      console.error("Speech recognition start error:", err);
+      setIsRecording(false);
+    }
   };
 
   const stopRecording = () => {
     if (recognitionRef.current) {
-      recognitionRef.current.stop();
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore stop errors when already stopped
+      }
     }
     setIsRecording(false);
   };

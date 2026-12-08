@@ -33,7 +33,7 @@ import { AuditLogViewer } from "@/components/AuditLogViewer";
 export default function AdminPanel() {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState("overview");
-  const [slaDays] = useState(5);
+  const [slaDays, setSlaDays] = useState(5);
   const [overdueDeptFilter, setOverdueDeptFilter] = useState<string>("all");
   const [selectedIntelTeacherId, setSelectedIntelTeacherId] = useState<string | "">("");
   const [overdueTeacherFilter, setOverdueTeacherFilter] = useState<string>("all");
@@ -136,7 +136,9 @@ export default function AdminPanel() {
         predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/feedback/teacher/"),
       });
       queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/activity/recent"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/activity/recent"),
+      });
       toast({ title: "Feedback deleted", description: "Removed flagged feedback from system." });
     },
     onError: (err: Error) => {
@@ -194,9 +196,12 @@ export default function AdminPanel() {
   );
 
   const totalFeedback = teachers.reduce((sum, t) => sum + (t.totalFeedback || 0), 0);
-  const averageRating = teachers.length > 0 
-    ? teachers.reduce((sum, t) => sum + (t.averageRating || 0), 0) / teachers.length 
-    : 0;
+  const ratedTeachers = teachers.filter((t) => (t.totalFeedback || 0) > 0);
+  const averageRating = totalFeedback > 0
+    ? teachers.reduce((sum, t) => sum + (t.averageRating || 0) * (t.totalFeedback || 0), 0) / totalFeedback
+    : ratedTeachers.length > 0
+      ? ratedTeachers.reduce((sum, t) => sum + (t.averageRating || 0), 0) / ratedTeachers.length
+      : 0;
 
   if (isLoading) {
     return (
@@ -313,9 +318,20 @@ export default function AdminPanel() {
                       <AlertTriangle className="h-4 w-4 text-amber-500" />
                       Overdue Doubts
                     </CardTitle>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Open for more than {slaDays} day{slaDays === 1 ? "" : "s"}
-                    </p>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    <span className="text-xs text-muted-foreground">Open &gt;</span>
+                    <select
+                      aria-label="Overdue doubts SLA threshold in days"
+                      className="border border-border bg-background rounded px-1.5 py-0.5 text-xs"
+                      value={slaDays}
+                      onChange={(e) => setSlaDays(Number(e.target.value))}
+                    >
+                      <option value={3}>3 days</option>
+                      <option value={5}>5 days</option>
+                      <option value={7}>7 days</option>
+                      <option value={14}>14 days</option>
+                    </select>
+                  </div>
                   </div>
                   <span className="text-2xl font-semibold">{overdueDoubts.length}</span>
                 </CardHeader>
@@ -330,6 +346,7 @@ export default function AdminPanel() {
                         <div className="flex items-center gap-1">
                           <span className="text-muted-foreground">Dept:</span>
                           <select
+                            aria-label="Filter overdue doubts by department"
                             className="border border-border bg-background rounded px-1 py-0.5 text-[11px]"
                             value={overdueDeptFilter}
                             onChange={(e) => setOverdueDeptFilter(e.target.value)}
@@ -345,6 +362,7 @@ export default function AdminPanel() {
                         <div className="flex items-center gap-1">
                           <span className="text-muted-foreground">Teacher:</span>
                           <select
+                            aria-label="Filter overdue doubts by teacher"
                             className="border border-border bg-background rounded px-1 py-0.5 text-[11px]"
                             value={overdueTeacherFilter}
                             onChange={(e) => setOverdueTeacherFilter(e.target.value)}

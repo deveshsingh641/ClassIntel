@@ -27,9 +27,14 @@ import {
   WeeklyDigestModel,
   FeedbackCategoryModel,
   QuizModel,
+  QuizAttemptModel,
   AttendanceSessionModel,
+  AttendanceRecordModel,
   AnnouncementModel,
   AssignmentModel,
+  AssignmentSubmissionModel,
+  CourseDocumentModel,
+  LectureSummaryModel,
   StudentRiskModel,
   AlertModel,
 } from "@shared/schema";
@@ -157,7 +162,8 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getUserByUsername(username: string): Promise<(User & { id: string }) | undefined> {
-    const doc = await UserModel.findOne({ username }).lean();
+    const normalized = username.trim().toLowerCase();
+    const doc = await UserModel.findOne({ username: normalized }).lean();
     return doc ? withId<User & { id: string }>(doc) : undefined;
   }
 
@@ -215,8 +221,16 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteTeacher(id: string): Promise<void> {
-    const feedbacks = await FeedbackModel.find({ teacherId: id }).select("_id").lean();
+    const [feedbacks, quizzes, sessions, assignments] = await Promise.all([
+      FeedbackModel.find({ teacherId: id }).select("_id").lean(),
+      QuizModel.find({ teacherId: id }).select("_id").lean(),
+      AttendanceSessionModel.find({ teacherId: id }).select("_id").lean(),
+      AssignmentModel.find({ teacherId: id }).select("_id").lean(),
+    ]);
     const feedbackIds = feedbacks.map((f: any) => f._id.toString());
+    const quizIds = quizzes.map((q: any) => q._id.toString());
+    const sessionIds = sessions.map((s: any) => s._id.toString());
+    const assignmentIds = assignments.map((a: any) => a._id.toString());
     await Promise.all([
       TeacherModel.findByIdAndDelete(id),
       FeedbackModel.deleteMany({ teacherId: id }),
@@ -227,9 +241,14 @@ export class DatabaseStorage implements IStorage {
       DoubtModel.deleteMany({ teacherId: id }),
       FavoriteModel.deleteMany({ teacherId: id }),
       QuizModel.deleteMany({ teacherId: id }),
+      quizIds.length ? QuizAttemptModel.deleteMany({ quizId: { $in: quizIds } }) : Promise.resolve(),
       AttendanceSessionModel.deleteMany({ teacherId: id }),
+      sessionIds.length ? AttendanceRecordModel.deleteMany({ sessionId: { $in: sessionIds } }) : Promise.resolve(),
       AnnouncementModel.deleteMany({ teacherId: id }),
       AssignmentModel.deleteMany({ teacherId: id }),
+      assignmentIds.length ? AssignmentSubmissionModel.deleteMany({ assignmentId: { $in: assignmentIds } }) : Promise.resolve(),
+      CourseDocumentModel.deleteMany({ teacherId: id }),
+      LectureSummaryModel.deleteMany({ teacherId: id }),
       TeacherSummaryModel.deleteMany({ teacherId: id }),
       ActionItemModel.deleteMany({ teacherId: id }),
       WeeklyDigestModel.deleteMany({ teacherId: id }),
@@ -256,7 +275,7 @@ export class DatabaseStorage implements IStorage {
     const user = await UserModel.findByIdAndUpdate(
       userId,
       { status },
-      { new: true }
+      { new: true, runValidators: true }
     ).lean();
     
     if (!user) return null;
@@ -277,7 +296,7 @@ export class DatabaseStorage implements IStorage {
     const user = await UserModel.findByIdAndUpdate(
       userId,
       { role },
-      { new: true }
+      { new: true, runValidators: true }
     ).lean();
     
     if (!user) return null;
@@ -342,7 +361,7 @@ export class DatabaseStorage implements IStorage {
 
   async markFeedbackRead(feedbackId: string): Promise<Feedback | undefined> {
     const updated = await FeedbackModel.findOneAndUpdate(
-      { _id: feedbackId, readAt: { $exists: false } },
+      { _id: feedbackId, $or: [{ readAt: { $exists: false } }, { readAt: null }] },
       { readAt: new Date() },
       { new: true },
     ).lean();
@@ -351,7 +370,7 @@ export class DatabaseStorage implements IStorage {
 
   async markFeedbackResolved(feedbackId: string, studentId: string): Promise<Feedback | undefined> {
     const updated = await FeedbackModel.findOneAndUpdate(
-      { _id: feedbackId, studentId, resolvedAt: { $exists: false } },
+      { _id: feedbackId, studentId, $or: [{ resolvedAt: { $exists: false } }, { resolvedAt: null }] },
       { resolvedAt: new Date() },
       { new: true },
     ).lean();
@@ -420,7 +439,16 @@ export class DatabaseStorage implements IStorage {
     const flags = await this.getFeedbackFlags(status);
     const ids = flags.map((f) => f.feedbackId);
     const feedbackRows = ids.length ? await FeedbackModel.find({ _id: { $in: ids } }).lean() : [];
-    const feedbackMap = new Map<string, Feedback>(feedbackRows.map((f: any) => [f._id.toString(), f as Feedback]));
+    const feedbackMap = new Map<string, Feedback>(
+      feedbackRows.map((f: any) => {
+        const fb = withId<Feedback>(f);
+        if (fb.isAnonymous) {
+          fb.studentId = "";
+          fb.studentName = "Anonymous Student";
+        }
+        return [fb.id, fb];
+      }),
+    );
     return flags.map((f) => ({
       id: f.id,
       feedbackId: f.feedbackId,
@@ -437,9 +465,9 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getFeedbackTrends(teacherId: string, startDate?: Date, endDate?: Date): Promise<Array<{ date: string; count: number; avgRating: number }>> {
-    const match: Record<string, any> = { teacherId };
-    if (startDate) match.createdAt = { ...(match.createdAt || {}), $gte: startDate };
-    if (endDate) match.createdAt = { ...(match.createdAt || {}), $lte: endDate };
+    const match: Record<string, any> = { teacherId, createdAt: { $ne: null } };
+    if (startDate) match.createdAt = { ...match.createdAt, $gte: startDate };
+    if (endDate) match.createdAt = { ...match.createdAt, $lte: endDate };
 
     const rows = await FeedbackModel.aggregate([
       { $match: match },
@@ -456,7 +484,7 @@ export class DatabaseStorage implements IStorage {
     return rows.map((r: any) => ({
       date: r._id,
       count: r.count,
-      avgRating: r.avgRating,
+      avgRating: Number((r.avgRating || 0).toFixed(2)),
     }));
   }
 
@@ -484,7 +512,7 @@ export class DatabaseStorage implements IStorage {
 
   async getMonthlyPerformance(teacherId: string): Promise<Array<{ month: string; count: number; avgRating: number }>> {
     const rows = await FeedbackModel.aggregate([
-      { $match: { teacherId } },
+      { $match: { teacherId, createdAt: { $ne: null } } },
       {
         $group: {
           _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
@@ -497,7 +525,7 @@ export class DatabaseStorage implements IStorage {
     return rows.map((r: any) => ({
       month: r._id,
       count: r.count,
-      avgRating: r.avgRating,
+      avgRating: Number((r.avgRating || 0).toFixed(2)),
     }));
   }
 
@@ -647,16 +675,12 @@ export class DatabaseStorage implements IStorage {
 
     const recentAverage = recentSum / recentCount;
     const previousAverage = prevSum / prevCount;
-    const improvement = recentAverage - previousAverage;
-
-    if (improvement <= 0) {
-      return null;
-    }
+    const improvement = Number((recentAverage - previousAverage).toFixed(2));
 
     return {
       improvement,
-      recentAverage,
-      previousAverage,
+      recentAverage: Number(recentAverage.toFixed(2)),
+      previousAverage: Number(previousAverage.toFixed(2)),
     };
   }
 

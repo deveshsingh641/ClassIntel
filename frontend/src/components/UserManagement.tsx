@@ -31,6 +31,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface User {
   id: string;
@@ -73,6 +74,7 @@ export function UserManagement() {
     refetchInterval: 30000,
   });
 
+  const { user: currentUser } = useAuth();
   const users = data?.items || [];
   const total = data?.total ?? users.length;
 
@@ -88,10 +90,10 @@ export function UserManagement() {
       });
       refetch();
     },
-    onError: () => {
+    onError: (error: Error) => {
       toast({
         title: "Error",
-        description: "Failed to update user status.",
+        description: error.message || "Failed to update user status.",
         variant: "destructive",
       });
     },
@@ -109,10 +111,10 @@ export function UserManagement() {
       });
       refetch();
     },
-    onError: () => {
+    onError: (error: Error) => {
       toast({
         title: "Error",
-        description: "Failed to update user role.",
+        description: error.message || "Failed to update user role.",
         variant: "destructive",
       });
     },
@@ -305,7 +307,7 @@ export function UserManagement() {
                           </DropdownMenuItem>
                         )}
                         
-                        {user.role === 'admin' && (
+                        {user.role === 'admin' && currentUser?.id !== user.id && (
                           <DropdownMenuItem
                             onClick={() => updateRoleMutation.mutate({ 
                               userId: user.id, 
@@ -314,6 +316,17 @@ export function UserManagement() {
                           >
                             <Users className="h-4 w-4 mr-2" />
                             Remove Admin
+                          </DropdownMenuItem>
+                        )}
+                        {user.role === 'teacher' && (
+                          <DropdownMenuItem
+                            onClick={() => updateRoleMutation.mutate({
+                              userId: user.id,
+                              role: 'student',
+                            })}
+                          >
+                            <Users className="h-4 w-4 mr-2" />
+                            Set as Student
                           </DropdownMenuItem>
                         )}
                         

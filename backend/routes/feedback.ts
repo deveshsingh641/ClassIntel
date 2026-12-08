@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { storage } from "../storage";
 import {
   FeedbackModel,
+  FeedbackFlagModel,
   ReplyModel,
   insertFeedbackSchema,
   insertReplySchema
@@ -60,7 +61,10 @@ router.get("/feedback/teacher/:teacherId/summary", async (req, res) => {
         { $group: { _id: null, avgCommentLength: { $avg: "$len" } } },
         { $project: { _id: 0, avgCommentLength: { $ifNull: ["$avgCommentLength", 0] } } },
       ]),
-      FeedbackModel.countDocuments({ teacherId, readAt: { $exists: false } }),
+      FeedbackModel.countDocuments({
+        teacherId,
+        $or: [{ readAt: { $exists: false } }, { readAt: null }],
+      }),
       FeedbackModel.countDocuments({ teacherId, resolvedAt: { $exists: true, $ne: null } }),
       FeedbackModel.find({ teacherId }).select("_id readAt resolvedAt").lean().then(async (fbs: any[]) => {
         if (fbs.length === 0) return 0;
@@ -317,9 +321,14 @@ router.get("/feedback/flags", authenticateToken, requireRole("admin"), async (re
 router.post("/feedback/flags/:flagId/status", authenticateToken, requireRole("admin"), async (req: AuthRequest, res) => {
   try {
     const { flagId } = req.params;
-    const { status } = req.body as { status?: string };
-    if (!status) {
-      return res.status(400).json({ error: "Status is required" });
+    const { status } = (req.body || {}) as { status?: string };
+    const validStatuses = ["open", "reviewed", "dismissed", "resolved"];
+    if (!status || !validStatuses.includes(status)) {
+      return res.status(400).json({ error: "Valid flag status is required (open, reviewed, dismissed, resolved)" });
+    }
+    const existingFlag = await FeedbackFlagModel.findById(flagId).lean();
+    if (!existingFlag) {
+      return res.status(404).json({ error: "Flag not found" });
     }
     await storage.updateFeedbackFlagStatus(flagId, status);
     res.json({ ok: true });
@@ -352,10 +361,7 @@ router.post("/feedback", authenticateToken, requireRole("student"), async (req: 
       comment: typeof rawComment === "string" && rawComment.trim() ? rawComment.trim() : undefined,
       doubt: typeof rawDoubt === "string" && rawDoubt.trim() ? rawDoubt.trim() : undefined,
     };
-    
-    if (process.env.NODE_ENV !== "production") {
-      console.log("Feedback submission request:", { body, user: req.user });
-    }
+
     const data = insertFeedbackSchema.parse(body);
     const studentId = req.user?.id || (req.user as any)?._id || (req.user as any)?.userId;
     if (!studentId) {
@@ -419,9 +425,15 @@ router.post("/feedback", authenticateToken, requireRole("student"), async (req: 
 router.post("/qr-feedback/:teacherId", qrFeedbackRateLimiter, async (req: Request, res: Response) => {
   try {
     const { teacherId } = req.params;
-    const { rating, comment } = req.body as { rating?: number; comment?: string };
+    const { rating: rawRating, comment } = (req.body || {}) as { rating?: number | string; comment?: string };
+    const rating =
+      typeof rawRating === "number"
+        ? rawRating
+        : typeof rawRating === "string" && /^[1-5]$/.test(rawRating.trim())
+          ? Number(rawRating.trim())
+          : NaN;
 
-    if (typeof rating !== "number" || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       return res.status(400).json({ error: "Rating must be a whole number between 1 and 5" });
     }
 
@@ -537,8 +549,24 @@ router.get("/feedback/received", authenticateToken, requireRole("teacher"), asyn
 // Reply Routes
 router.get("/feedback/:feedbackId/replies", authenticateToken, async (req: AuthRequest, res) => {
   try {
-    const replies = await storage.getRepliesByFeedback(req.params.feedbackId);
-    res.json(replies);
+    const [fb, replies] = await Promise.all([
+      storage.getFeedbackById(req.params.feedbackId),
+      storage.getRepliesByFeedback(req.params.feedbackId),
+    ]);
+    if (!fb) {
+      return res.status(404).json({ error: "Feedback not found" });
+    }
+    const sanitized = replies.map((r) => {
+      if (fb.isAnonymous && r.userId === fb.studentId && req.user!.id !== fb.studentId) {
+        return {
+          ...r,
+          userId: "",
+          userName: "Anonymous Student",
+        };
+      }
+      return r;
+    });
+    res.json(sanitized);
   } catch (error) {
     console.error("Get replies error:", error);
     res.status(500).json({ error: "Failed to get replies" });
@@ -561,11 +589,12 @@ router.post("/feedback/:feedbackId/replies", authenticateToken, async (req: Auth
       }
     }
 
+    const maskAnonAuthor = fb.isAnonymous && req.user!.id === fb.studentId;
     const data = insertReplySchema.parse({
       ...req.body,
       feedbackId: req.params.feedbackId,
       userId: req.user!.id,
-      userName: req.user!.name,
+      userName: maskAnonAuthor ? "Anonymous Student" : req.user!.name,
       userRole: req.user!.role,
     });
     

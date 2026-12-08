@@ -13,7 +13,8 @@ import {
   revokedTokenJtis,
   authRateLimiter,
   upload,
-  recordAuditLog
+  recordAuditLog,
+  stripUtf8Bom
 } from "./common";
 import csv from "csv-parser";
 import { Readable } from "stream";
@@ -153,14 +154,17 @@ router.post("/auth/logout", authenticateToken, async (req: AuthRequest, res) => 
 });
 
 // Protected remote seed endpoint — only works when SEED_SECRET env var is set
-router.post("/admin/seed", async (req, res) => {
+router.post("/admin/seed", authRateLimiter, async (req, res) => {
   try {
     const secret = process.env.SEED_SECRET;
     if (!secret) {
       return res.status(403).json({ error: "Remote seeding is not enabled on this server" });
     }
-    const provided = req.headers["x-seed-secret"] || req.body?.seedSecret;
-    if (provided !== secret) {
+    const providedRaw = req.headers["x-seed-secret"] || req.body?.seedSecret;
+    const provided = typeof providedRaw === "string" ? providedRaw : "";
+    const providedDigest = crypto.createHash("sha256").update(provided).digest();
+    const secretDigest = crypto.createHash("sha256").update(secret).digest();
+    if (!provided || !crypto.timingSafeEqual(providedDigest, secretDigest)) {
       return res.status(403).json({ error: "Invalid seed secret" });
     }
     const { seed } = await import("../seed");
@@ -185,7 +189,7 @@ router.post("/admin/students/bulk-import", authenticateToken, requireRole("admin
     const students: any[] = [];
     const errors: string[] = [];
 
-    const readableStream = Readable.from(req.file.buffer.toString());
+    const readableStream = Readable.from(stripUtf8Bom(req.file.buffer.toString("utf-8")));
     
     await new Promise((resolve, reject) => {
       readableStream
@@ -226,6 +230,10 @@ router.post("/admin/students/bulk-import", authenticateToken, requireRole("admin
         error: "CSV validation failed", 
         details: errors 
       });
+    }
+
+    if (students.length === 0) {
+      return res.status(400).json({ error: "CSV file contains no student rows" });
     }
 
     const createdStudents = [];

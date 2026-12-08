@@ -73,7 +73,7 @@ export default function AchievementsPage() {
   const queryClient = useQueryClient();
   const [showConfetti, setShowConfetti] = useState(false);
 
-  const { data: achievements = [], isLoading } = useQuery<any[]>({
+  const { data: achievements = [], isLoading, isError, refetch } = useQuery<any[]>({
     queryKey: ["/api/achievements/my"],
     queryFn: async () => {
       const res = await fetch(withApiBase("/api/achievements/my"), { headers: getHeaders() });
@@ -197,6 +197,15 @@ export default function AchievementsPage() {
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
           {[...Array(10)].map((_, i) => <Skeleton key={i} className="h-44 rounded-2xl" />)}
         </div>
+      ) : isError ? (
+        <Card className="border-destructive/30">
+          <CardContent className="p-8 text-center space-y-3">
+            <p className="font-medium text-destructive">Failed to load achievements.</p>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              Try Again
+            </Button>
+          </CardContent>
+        </Card>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
           {filtered.map((a: any) => <AchievementCard key={a.id} achievement={a} />)}

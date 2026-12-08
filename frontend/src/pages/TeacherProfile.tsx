@@ -105,16 +105,26 @@ export default function TeacherProfile() {
   });
 
   useEffect(() => {
-    if (!feedbackPageData?.items?.length) return;
+    if (!feedbackPageData) return;
+    if (feedbackPage === 1) {
+      setLoadedFeedback(feedbackPageData.items);
+      return;
+    }
     setLoadedFeedback((prev) => {
+      const updatedMap = new Map(feedbackPageData.items.map((f) => [f.id, f]));
+      const mergedPrev = prev.map((f) => updatedMap.get(f.id) ?? f);
       const existing = new Set(prev.map((f) => f.id));
       const next = feedbackPageData.items.filter((f) => !existing.has(f.id));
-      return next.length > 0 ? [...prev, ...next] : prev;
+      return next.length > 0 ? [...mergedPrev, ...next] : mergedPrev;
     });
-  }, [feedbackPageData]);
+  }, [feedbackPageData, feedbackPage]);
 
+  const isFilterActive = filterRating !== "all" || filterHasComment;
   const totalFeedbackCount =
     feedbackSummary?.total ?? teacher?.totalFeedback ?? feedbackPageData?.total ?? loadedFeedback.length;
+  const filteredTotalCount = isFilterActive
+    ? (feedbackPageData?.total ?? loadedFeedback.length)
+    : totalFeedbackCount;
 
   const ratingDistribution =
     feedbackSummary?.ratingDistribution?.length === 5
@@ -446,7 +456,7 @@ export default function TeacherProfile() {
                       />
                     ))}
                     {[...Array(5 - rating)].map((_, i) => (
-                      <Star key={`empty-${i}`} className="h-4 w-4 text-gray-300" />
+                      <Star key={`empty-${i}`} className="h-4 w-4 text-muted-foreground/30" />
                     ))}
                   </div>
                   <div className="flex-1 bg-muted rounded-full h-2.5 overflow-hidden relative">
@@ -500,19 +510,21 @@ export default function TeacherProfile() {
           {totalFeedbackCount > 0 && (
             <div className="mt-6 pt-6 border-t grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="text-center p-3 bg-muted/50 rounded-lg animate-fadeScale">
-                <p className="text-2xl font-bold text-green-600">{ratingDistribution[0]?.count || 0}</p>
+                <p className="text-2xl font-bold text-green-600">{ratingDistribution.find((d) => d.rating === 5)?.count || 0}</p>
                 <p className="text-xs text-muted-foreground">5 Stars</p>
               </div>
               <div className="text-center p-3 bg-muted/50 rounded-lg animate-fadeScale" style={{ animationDelay: "0.1s" }}>
-                <p className="text-2xl font-bold text-blue-600">{ratingDistribution[1]?.count || 0}</p>
+                <p className="text-2xl font-bold text-blue-600">{ratingDistribution.find((d) => d.rating === 4)?.count || 0}</p>
                 <p className="text-xs text-muted-foreground">4 Stars</p>
               </div>
               <div className="text-center p-3 bg-muted/50 rounded-lg animate-fadeScale" style={{ animationDelay: "0.2s" }}>
-                <p className="text-2xl font-bold text-yellow-600">{ratingDistribution[2]?.count || 0}</p>
+                <p className="text-2xl font-bold text-yellow-600">{ratingDistribution.find((d) => d.rating === 3)?.count || 0}</p>
                 <p className="text-xs text-muted-foreground">3 Stars</p>
               </div>
               <div className="text-center p-3 bg-muted/50 rounded-lg animate-fadeScale" style={{ animationDelay: "0.3s" }}>
-                <p className="text-2xl font-bold text-orange-600">{(ratingDistribution[3]?.count || 0) + (ratingDistribution[4]?.count || 0)}</p>
+                <p className="text-2xl font-bold text-orange-600">
+                  {(ratingDistribution.find((d) => d.rating === 2)?.count || 0) + (ratingDistribution.find((d) => d.rating === 1)?.count || 0)}
+                </p>
                 <p className="text-xs text-muted-foreground">1-2 Stars</p>
               </div>
             </div>
@@ -645,9 +657,17 @@ export default function TeacherProfile() {
               loadedFeedback.map((feedback, index) => (
                 <div
                   key={feedback.id}
-                  className="border rounded-lg p-4 hover-lift cursor-pointer animate-slideInUp group"
+                  role="button"
+                  tabIndex={0}
+                  className="border rounded-lg p-4 hover-lift cursor-pointer animate-slideInUp group focus:outline-none focus:ring-2 focus:ring-ring"
                   style={{ animationDelay: `${index * 0.05}s` }}
                   onClick={() => handleFeedbackClick(feedback)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleFeedbackClick(feedback);
+                    }
+                  }}
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
@@ -685,14 +705,16 @@ export default function TeacherProfile() {
               ))
             )}
           </div>
-          {loadedFeedback.length < totalFeedbackCount && (
+          {loadedFeedback.length < filteredTotalCount && (
             <Button
               variant="outline"
               className="w-full mt-4 hover-lift"
               disabled={feedbackPageFetching}
               onClick={() => setFeedbackPage((p) => p + 1)}
             >
-              Load More ({loadedFeedback.length}/{totalFeedbackCount})
+              {feedbackPageFetching
+                ? "Loading more..."
+                : `Load More Feedback (${loadedFeedback.length} of ${filteredTotalCount})`}
             </Button>
           )}
         </CardContent>

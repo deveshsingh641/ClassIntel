@@ -69,7 +69,7 @@ function getPageTitle(path: string): string {
   if (PAGE_TITLES[path]) return PAGE_TITLES[path];
   if (path.startsWith("/teacher/") && path.endsWith("/edit")) return "Edit Faculty Profile";
   if (path.startsWith("/teacher/")) return "Faculty Evaluation Profile";
-  if (path.startsWith("/analytics/")) return "Course Analytics";
+  if (path === "/analytics" || path.startsWith("/analytics/")) return "Course Analytics";
   return "Workspace";
 }
 
@@ -101,16 +101,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <div className="flex items-center gap-2">
               <ThemeToggle />
-              <Link href="/login">
-                <Button variant="ghost" size="sm" data-testid="button-login">
-                  Login
-                </Button>
-              </Link>
-              <Link href="/signup">
-                <Button size="sm" data-testid="button-signup">
-                  Sign Up
-                </Button>
-              </Link>
+              <Button variant="ghost" size="sm" data-testid="button-login" onClick={() => setLocation("/login")}>
+                Login
+              </Button>
+              <Button size="sm" data-testid="button-signup" onClick={() => setLocation("/signup")}>
+                Sign Up
+              </Button>
             </div>
           </div>
         </header>
@@ -139,10 +135,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           {
             heading: "Academics",
             items: [
+              { href: "/attendance", label: "Attendance", icon: ClipboardCheck },
               { href: "/announcements", label: "Notices", icon: Megaphone },
               { href: "/assignments", label: "Assignments", icon: ClipboardList },
               { href: "/quizzes", label: "Quizzes", icon: FileText },
               { href: "/lectures", label: "Lectures", icon: BookOpen },
+              { href: "/study-assistant", label: "Study Assistant", icon: BookOpen },
             ],
           },
         ]
@@ -236,29 +234,26 @@ export function AppShell({ children }: { children: ReactNode }) {
               const Icon = item.icon;
               const isActive = location === item.href;
               return (
-                <Link
+                <button
                   key={item.href}
-                  href={item.href}
+                  type="button"
+                  title={collapsed && !isMobile ? item.label : undefined}
+                  data-testid={`nav-${item.label.toLowerCase().replace(/\s+/g, "-")}`}
                   onClick={() => {
+                    setLocation(item.href);
                     if (isMobile) setMobileOpen(false);
                   }}
+                  className={cn(
+                    "w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium transition-colors text-left",
+                    collapsed && !isMobile && "justify-center px-0",
+                    isActive
+                      ? "bg-primary/10 text-primary font-semibold"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted/70"
+                  )}
                 >
-                  <button
-                    type="button"
-                    title={collapsed && !isMobile ? item.label : undefined}
-                    data-testid={`nav-${item.label.toLowerCase().replace(/\s+/g, "-")}`}
-                    className={cn(
-                      "w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium transition-colors text-left",
-                      collapsed && !isMobile && "justify-center px-0",
-                      isActive
-                        ? "bg-primary/10 text-primary font-semibold"
-                        : "text-muted-foreground hover:text-foreground hover:bg-muted/70"
-                    )}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    {(!collapsed || isMobile) && <span className="truncate">{item.label}</span>}
-                  </button>
-                </Link>
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {(!collapsed || isMobile) && <span className="truncate">{item.label}</span>}
+                </button>
               );
             })}
           </div>

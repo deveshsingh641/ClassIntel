@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Leaderboard } from "@/components/Leaderboard";
 import { ActivityFeed } from "@/components/ActivityFeed";
+import { withApiBase } from "@/lib/queryClient";
 
 interface PublicStats {
   totalTeachers: number;
@@ -41,7 +42,7 @@ export default function Home() {
   const { data: publicStats } = useQuery<PublicStats>({
     queryKey: ["/api/stats/public"],
     queryFn: async () => {
-      const res = await fetch("/api/stats/public");
+      const res = await fetch(withApiBase("/api/stats/public"));
       if (!res.ok) throw new Error("Failed to load stats");
       return res.json();
     },

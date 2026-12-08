@@ -36,34 +36,33 @@ function wordCount(text: string) {
   return text.trim() ? text.trim().split(/\s+/).length : 0;
 }
 
-function highlightKeywords(text: string, query: string) {
-  if (!query.trim()) return text;
-  const words = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((w) => w.length >= 2)
-    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  if (!words.length) return text;
-  const pattern = new RegExp(`(${words.join("|")})`, "gi");
-  return text.replace(pattern, "==MARK==$1==ENDMARK==");
-}
-
 function HighlightedText({ text, query }: { text: string; query: string }) {
-  const marked = highlightKeywords(text, query);
-  const parts = marked.split(/(==MARK==.*?==ENDMARK==)/g);
+  if (!query.trim()) return <span>{text}</span>;
+  const rawWords = Array.from(
+    new Set(
+      query
+        .toLowerCase()
+        .replace(/[^\w\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 2)
+    )
+  );
+  if (!rawWords.length) return <span>{text}</span>;
+  const escaped = rawWords.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = new RegExp(`(${escaped.join("|")})`, "gi");
+  const lowerSet = new Set(rawWords);
+  const parts = text.split(pattern);
   return (
     <span>
-      {parts.map((part, i) => {
-        if (part.startsWith("==MARK==")) {
-          const word = part.replace("==MARK==", "").replace("==ENDMARK==", "");
-          return (
-            <mark key={i} className="bg-yellow-200 dark:bg-yellow-900/60 text-foreground rounded px-0.5">
-              {word}
-            </mark>
-          );
-        }
-        return <span key={i}>{part}</span>;
-      })}
+      {parts.map((part, i) =>
+        lowerSet.has(part.toLowerCase()) ? (
+          <mark key={i} className="bg-yellow-200 dark:bg-yellow-900/60 text-foreground rounded px-0.5">
+            {part}
+          </mark>
+        ) : (
+          <span key={i}>{part}</span>
+        )
+      )}
     </span>
   );
 }
@@ -156,7 +155,10 @@ function SearchPanel() {
         headers: getHeaders(),
         body: JSON.stringify({ question: q, subject: subject === "All Subjects" ? undefined : subject }),
       });
-      if (!res.ok) throw new Error((await res.json()).error);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Search failed");
+      }
       return res.json();
     },
     onSuccess: (data) => {
@@ -187,7 +189,7 @@ function SearchPanel() {
       answer: hist.answer,
       sources: Array.isArray(hist.sources) ? hist.sources : [],
       studyTips: [],
-      documentsSearched: 0,
+      documentsSearched: null as any,
     });
   };
 
@@ -215,6 +217,7 @@ function SearchPanel() {
                 className="flex-1"
               />
               <select
+                aria-label="Filter course search by subject"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 disabled={searchMutation.isPending}
@@ -246,9 +249,11 @@ function SearchPanel() {
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm text-muted-foreground uppercase tracking-wider">Best Match</CardTitle>
-                <Badge variant="secondary" className="text-xs">
-                  {searchResults.documentsSearched} doc{searchResults.documentsSearched !== 1 ? "s" : ""} searched
-                </Badge>
+                {typeof searchResults.documentsSearched === "number" && (
+                  <Badge variant="secondary" className="text-xs">
+                    {searchResults.documentsSearched} doc{searchResults.documentsSearched !== 1 ? "s" : ""} searched
+                  </Badge>
+                )}
               </div>
             </CardHeader>
             <CardContent>
@@ -451,7 +456,10 @@ function DocumentUploader() {
         headers: getHeaders(),
         body: JSON.stringify({ title, subject, content }),
       });
-      if (!res.ok) throw new Error((await res.json()).error);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to index document");
+      }
       return res.json();
     },
     onSuccess: (data) => {
@@ -498,6 +506,19 @@ function DocumentUploader() {
         <div
           className="relative border-2 border-dashed border-primary/20 rounded-lg p-3 text-center cursor-pointer hover:border-primary/40 hover:bg-primary/5 transition-colors"
           onClick={() => fileInputRef.current?.click()}
+          onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const dropped = e.dataTransfer.files?.[0];
+            if (dropped) {
+              setFileName(dropped.name);
+              if (!title.trim()) {
+                setTitle(dropped.name.replace(/\.[^.]+$/, ""));
+              }
+              parseFileMutation.mutate(dropped);
+            }
+          }}
         >
           <input
             ref={fileInputRef}
@@ -519,6 +540,7 @@ function DocumentUploader() {
               </span>
               <button
                 type="button"
+                aria-label="Clear selected file"
                 onClick={(e) => { e.stopPropagation(); clearFile(); }}
                 className="text-muted-foreground hover:text-destructive transition-colors"
               >
@@ -615,7 +637,10 @@ function DocumentList({ isTeacher }: { isTeacher: boolean }) {
           Authorization: `Bearer ${token}`,
         },
       });
-      if (!res.ok) throw new Error((await res.json()).error);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to generate quiz");
+      }
       return res.json();
     },
     onSuccess: (data) => {
@@ -641,7 +666,7 @@ function DocumentList({ isTeacher }: { isTeacher: boolean }) {
       return;
     }
     setExpandedId(id);
-    if (previewContent[id]) return; // already loaded
+    if (id in previewContent) return; // already loaded
     setLoadingPreview(id);
     try {
       const res = await fetch(`${API}/api/rag/documents/${id}`, { headers: getAuthHeaders() });
@@ -650,9 +675,9 @@ function DocumentList({ isTeacher }: { isTeacher: boolean }) {
       setPreviewContent((prev) => ({ ...prev, [id]: data.content || "" }));
     } catch {
       toast({ title: "Preview unavailable", variant: "destructive" });
-      setExpandedId(null);
+      setExpandedId((curr) => (curr === id ? null : curr));
     } finally {
-      setLoadingPreview(null);
+      setLoadingPreview((curr) => (curr === id ? null : curr));
     }
   };
 
@@ -705,6 +730,7 @@ function DocumentList({ isTeacher }: { isTeacher: boolean }) {
                         className="h-7 w-7"
                         onClick={() => handleTogglePreview(id)}
                         title={isExpanded ? "Hide preview" : "Preview content"}
+                        aria-label={isExpanded ? `Hide preview for ${doc.title}` : `Preview content for ${doc.title}`}
                       >
                         {loadingPreview === id ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -723,6 +749,7 @@ function DocumentList({ isTeacher }: { isTeacher: boolean }) {
                             onClick={() => generateQuizMutation.mutate(id)}
                             disabled={generateQuizMutation.isPending}
                             title="Generate Quiz using AI"
+                            aria-label={`Generate quiz from ${doc.title}`}
                           >
                             {generateQuizMutation.isPending && generateQuizMutation.variables === id ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -734,9 +761,14 @@ function DocumentList({ isTeacher }: { isTeacher: boolean }) {
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7"
-                            onClick={() => deleteMutation.mutate(id)}
-                            disabled={deleteMutation.isPending}
+                            onClick={() => {
+                              if (window.confirm(`Delete "${doc.title}" from the course knowledge base?`)) {
+                                deleteMutation.mutate(id);
+                              }
+                            }}
+                            disabled={deleteMutation.isPending && deleteMutation.variables === id}
                             title="Delete document"
+                            aria-label={`Delete ${doc.title}`}
                           >
                             <Trash2 className="h-3.5 w-3.5 text-destructive" />
                           </Button>

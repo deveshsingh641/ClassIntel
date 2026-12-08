@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { withApiBase } from '@/lib/queryClient';
 
 export interface HealthStatus {
-  status: 'ok' | 'error' | 'checking' | 'waking_up';
-  mongodb: 'connected' | 'disconnected' | 'checking';
+  status: 'ok' | 'error' | 'checking' | 'waking_up' | 'connecting';
+  mongodb: 'connected' | 'disconnected' | 'checking' | 'connecting';
   error?: string;
   timestamp?: string;
   uptime?: number;
@@ -34,7 +34,11 @@ export function useMongoDBHealth(enabled = true, intervalMs = 30000) {
       activeController?.abort();
       const controller = new AbortController();
       activeController = controller;
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
       try {
         const url = withApiBase('/api/health');
         const response = await fetch(url, { 
@@ -88,8 +92,8 @@ export function useMongoDBHealth(enabled = true, intervalMs = 30000) {
           error && typeof error === 'object' && typeof (error as any).name === 'string'
             ? String((error as any).name)
             : '';
-        if (errorName === 'AbortError' && !isMounted) return;
-        const isTimeout = errorName === 'AbortError' || errorName === 'TimeoutError';
+        if (errorName === 'AbortError' && !timedOut) return;
+        const isTimeout = timedOut || errorName === 'TimeoutError';
 
         if (isTimeout && import.meta.env.PROD) {
           setIsWakingUp(true);

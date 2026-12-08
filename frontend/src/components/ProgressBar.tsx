@@ -36,7 +36,7 @@ export function ProgressBar({
   size = "md",
   variant = "default",
 }: ProgressBarProps) {
-  const percentage = Math.min((value / max) * 100, 100);
+  const percentage = max > 0 ? Math.max(0, Math.min((value / max) * 100, 100)) : 0;
 
   const getVariant = () => {
     if (percentage >= 80) return "success";

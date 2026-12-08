@@ -117,6 +117,27 @@ export default function LectureSummarizer() {
     },
   });
 
+  const deleteLectureMutation = useMutation({
+    mutationFn: async (lectureId: string) => {
+      const res = await fetch(`${API}/api/lectures/${lectureId}`, {
+        method: "DELETE",
+        headers: getHeaders(),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: "Failed to delete lecture" }));
+        throw new Error(err.error || "Failed to delete lecture");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Lecture Deleted" });
+      queryClient.invalidateQueries({ queryKey: ["/api/lectures"] });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const startRecording = useCallback(() => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
@@ -167,20 +188,36 @@ export default function LectureSummarizer() {
       }
     };
 
-    recognition.start();
-    recognitionRef.current = recognition;
-    isRecordingRef.current = true;
-    setIsRecording(true);
-    setRecordingDuration(0);
-    timerRef.current = setInterval(() => {
-      setRecordingDuration(prev => prev + 1);
-    }, 1000);
+    try {
+      recognition.start();
+      recognitionRef.current = recognition;
+      isRecordingRef.current = true;
+      setIsRecording(true);
+      setRecordingDuration(0);
+      timerRef.current = setInterval(() => {
+        setRecordingDuration(prev => prev + 1);
+      }, 1000);
+    } catch (err) {
+      console.error("Lecture recording start error:", err);
+      recognitionRef.current = null;
+      isRecordingRef.current = false;
+      setIsRecording(false);
+      toast({
+        title: "Recording Failed",
+        description: "Unable to start speech recognition. Please check microphone permissions.",
+        variant: "destructive",
+      });
+    }
   }, [toast]);
 
   const stopRecording = useCallback(() => {
     isRecordingRef.current = false;
     if (recognitionRef.current) {
-      recognitionRef.current.stop();
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore stop errors when recognition already ended
+      }
       recognitionRef.current = null;
     }
     setIsRecording(false);
@@ -332,6 +369,7 @@ export default function LectureSummarizer() {
                       variant="ghost"
                       size="icon"
                       onClick={() => removeFlashcard(index)}
+                      aria-label={`Remove flashcard ${index + 1}`}
                       className="text-destructive hover:bg-destructive/10 h-8 w-8"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -391,8 +429,17 @@ export default function LectureSummarizer() {
               return (
                 <Card key={lecture._id || lecture.id} className="hover:shadow-sm transition-all border border-border/80">
                   <CardHeader
-                    className="cursor-pointer py-4"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={isExpanded}
+                    className="cursor-pointer py-4 focus:outline-none focus:ring-2 focus:ring-ring rounded-t-xl"
                     onClick={() => setExpandedLecture(isExpanded ? null : (lecture._id || lecture.id))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setExpandedLecture(isExpanded ? null : (lecture._id || lecture.id));
+                      }
+                    }}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="space-y-1">
@@ -408,10 +455,28 @@ export default function LectureSummarizer() {
                           {dateText && <span>{dateText}</span>}
                         </CardDescription>
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-2">
                         <Badge variant="outline" className="font-semibold text-emerald-600 bg-emerald-500/5">
                           {(lecture.flashcards || []).length} Flashcards
                         </Badge>
+                        {isTeacher && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                            aria-label={`Delete lecture ${lecture.title}`}
+                            disabled={deleteLectureMutation.isPending && deleteLectureMutation.variables === (lecture._id || lecture.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const lid = lecture._id || lecture.id;
+                              if (window.confirm(`Delete lecture "${lecture.title}"?`)) {
+                                deleteLectureMutation.mutate(lid);
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
                         {isExpanded ? <ChevronUp className="h-5 w-5 text-muted-foreground" /> : <ChevronDown className="h-5 w-5 text-muted-foreground" />}
                       </div>
                     </div>
@@ -450,6 +515,18 @@ export default function LectureSummarizer() {
                           </div>
                         </div>
                       )}
+
+                      {/* Full Transcript */}
+                      {lecture.transcript && (
+                        <details className="rounded-xl border border-border bg-muted/20 p-3">
+                          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted-foreground select-none">
+                            View Full Lecture Transcript
+                          </summary>
+                          <p className="mt-3 text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                            {lecture.transcript}
+                          </p>
+                        </details>
+                      )}
                     </CardContent>
                   )}
                 </Card>
@@ -467,8 +544,17 @@ function FlashCard({ question, answer, index }: { question: string; answer: stri
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={flipped}
       onClick={() => setFlipped(!flipped)}
-      className="cursor-pointer min-h-[100px] p-4 rounded-xl border transition-all duration-200 flex flex-col justify-between"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          setFlipped((prev) => !prev);
+        }
+      }}
+      className="cursor-pointer min-h-[100px] p-4 rounded-xl border transition-all duration-200 flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-ring"
       style={{
         backgroundColor: flipped ? "hsl(var(--primary) / 0.04)" : "hsl(var(--muted) / 0.3)",
         borderColor: flipped ? "hsl(var(--primary) / 0.25)" : "hsl(var(--border) / 0.8)",

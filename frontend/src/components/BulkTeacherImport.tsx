@@ -48,7 +48,11 @@ export function BulkTeacherImport({ onImportComplete }: BulkTeacherImportProps) 
         let message = 'Import failed';
         try {
           const data = await response.json();
-          message = data?.error || data?.message || message;
+          const base = data?.error || data?.message || message;
+          const details = Array.isArray(data?.details) && data.details.length > 0
+            ? `: ${data.details.slice(0, 3).join("; ")}${data.details.length > 3 ? ` (+${data.details.length - 3} more)` : ""}`
+            : "";
+          message = `${base}${details}`;
         } catch {
           // ignore
         }
@@ -73,6 +77,7 @@ export function BulkTeacherImport({ onImportComplete }: BulkTeacherImportProps) 
     },
     onError: (error) => {
       stopProgressTimer();
+      setImportProgress(0);
       setImportStatus('error');
       setErrorMessage(error.message || 'Failed to import teachers');
       toast({
@@ -98,7 +103,7 @@ export function BulkTeacherImport({ onImportComplete }: BulkTeacherImportProps) 
     setIsDragging(false);
     
     const files = Array.from(e.dataTransfer.files);
-    const csvFile = files.find(file => file.type === 'text/csv' || file.name.endsWith('.csv'));
+    const csvFile = files.find(file => file.type === 'text/csv' || file.name.toLowerCase().endsWith('.csv'));
     
     if (csvFile) {
       handleFileImport(csvFile);

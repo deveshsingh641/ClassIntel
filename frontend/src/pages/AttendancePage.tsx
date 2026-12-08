@@ -194,7 +194,13 @@ function StudentAttendance() {
                         <CheckCircle className="h-3.5 w-3.5" /> Checked In
                       </Badge>
                     ) : (
-                      <div className="flex flex-wrap items-center gap-2">
+                      <form
+                        className="flex flex-wrap items-center gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleMarkAttendance(sid);
+                        }}
+                      >
                         <Input
                           placeholder="6-digit code"
                           className="w-32 text-center font-mono tracking-widest"
@@ -206,13 +212,13 @@ function StudentAttendance() {
                           })}
                         />
                         <Button
-                          onClick={() => handleMarkAttendance(sid)}
+                          type="submit"
                           disabled={markAttendanceMutation.isPending}
                           className="gap-2"
                         >
                           <UserCheck className="h-4 w-4" /> Check In
                         </Button>
-                      </div>
+                      </form>
                     )}
                   </div>
                 );
@@ -270,7 +276,10 @@ function TeacherAttendance() {
         headers: getHeaders(),
         body: JSON.stringify({ subject }),
       });
-      if (!res.ok) throw new Error((await res.json()).error);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to create session");
+      }
       return res.json();
     },
     onSuccess: () => {
@@ -324,7 +333,15 @@ function TeacherAttendance() {
           <CardDescription>Generate a new session with a 6-digit code for students to enter.</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-wrap gap-3">
+          <form
+            className="flex flex-wrap gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (subject.trim() && !createSessionMutation.isPending) {
+                createSessionMutation.mutate();
+              }
+            }}
+          >
             <Input
               placeholder="Enter subject (e.g., Data Structures)"
               value={subject}
@@ -332,12 +349,12 @@ function TeacherAttendance() {
               className="max-w-md"
             />
             <Button
-              onClick={() => createSessionMutation.mutate()}
+              type="submit"
               disabled={!subject.trim() || createSessionMutation.isPending}
             >
               Start Session
             </Button>
-          </div>
+          </form>
         </CardContent>
       </Card>
 
@@ -376,6 +393,7 @@ function TeacherAttendance() {
                   <Button
                     variant="destructive"
                     onClick={() => closeSessionMutation.mutate(session._id || session.id)}
+                    disabled={closeSessionMutation.isPending}
                   >
                     Close Session
                   </Button>
@@ -454,8 +472,16 @@ function TeacherAttendance() {
               {closedSessions.slice(0, 10).map((s: any) => (
                 <div
                   key={s._id || s.id}
-                  className="flex items-center justify-between p-3 rounded border cursor-pointer hover:bg-muted/30"
+                  role="button"
+                  tabIndex={0}
+                  className="flex items-center justify-between p-3 rounded border cursor-pointer hover:bg-muted/30 focus:outline-none focus:ring-2 focus:ring-ring"
                   onClick={() => setSelectedSession(s._id || s.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedSession(s._id || s.id);
+                    }
+                  }}
                 >
                   <div>
                     <p className="font-medium">{s.subject}</p>

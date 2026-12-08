@@ -16,7 +16,8 @@ import {
   parsePositiveInt,
   upload,
   getTeacherId,
-  recordAuditLog
+  recordAuditLog,
+  stripUtf8Bom
 } from "./common";
 
 const router = Router();
@@ -156,7 +157,7 @@ router.post("/admin/teachers/bulk-import", authenticateToken, requireRole("admin
     const teachers: any[] = [];
     const errors: string[] = [];
 
-    const readableStream = Readable.from(req.file.buffer.toString());
+    const readableStream = Readable.from(stripUtf8Bom(req.file.buffer.toString("utf-8")));
     
     await new Promise((resolve, reject) => {
       readableStream
@@ -201,13 +202,17 @@ router.post("/admin/teachers/bulk-import", authenticateToken, requireRole("admin
       });
     }
 
+    if (teachers.length === 0) {
+      return res.status(400).json({ error: "CSV file contains no teacher rows" });
+    }
+
     const createdTeachers = [];
     for (const teacherData of teachers) {
       try {
         const teacher = await storage.createTeacher(teacherData);
         createdTeachers.push(teacher);
       } catch (error) {
-        errors.push(`Failed to create teacher ${teacherData.email}: ${error}`);
+        errors.push(`Failed to create teacher ${teacherData.name}: ${error}`);
       }
     }
 

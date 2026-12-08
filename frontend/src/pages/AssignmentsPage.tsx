@@ -50,11 +50,15 @@ function CreateAssignmentDialog({ onSuccess }: { onSuccess: () => void }) {
 
   const create = useMutation({
     mutationFn: async () => {
+      const parsedDue = new Date(form.dueDate);
+      if (isNaN(parsedDue.getTime())) {
+        throw new Error("Please select a valid due date");
+      }
       const parsedMarks = parseInt(form.maxMarks, 10);
       const maxMarks = Number.isFinite(parsedMarks) && parsedMarks > 0 ? parsedMarks : 100;
       const res = await fetch(withApiBase("/api/assignments"), {
         method: "POST", headers: getHeaders(true),
-        body: JSON.stringify({ ...form, maxMarks }),
+        body: JSON.stringify({ ...form, dueDate: parsedDue.toISOString(), maxMarks }),
       });
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "Failed"); }
       return res.json();
@@ -165,7 +169,7 @@ function SubmissionsPanel({ assignment }: { assignment: any }) {
   const qc = useQueryClient();
   const aId = assignment._id || assignment.id;
 
-  const { data: subs = [], isLoading } = useQuery<any[]>({
+  const { data: subs = [], isLoading, isError } = useQuery<any[]>({
     queryKey: [`/api/assignments/${aId}/submissions`],
     queryFn: async () => {
       const res = await fetch(withApiBase(`/api/assignments/${aId}/submissions`), { headers: getHeaders() });
@@ -206,7 +210,9 @@ function SubmissionsPanel({ assignment }: { assignment: any }) {
       </Button>
       {open && (
         <div className="mt-3 space-y-2 border-t pt-3">
-          {isLoading ? <Skeleton className="h-20" /> : subs.length === 0 ? (
+          {isLoading ? <Skeleton className="h-20" /> : isError ? (
+            <p className="text-sm text-destructive">Failed to load submissions. Please try again.</p>
+          ) : subs.length === 0 ? (
             <p className="text-sm text-muted-foreground">No submissions yet</p>
           ) : subs.map((sub: any) => {
             const subId = sub._id || sub.id;
@@ -385,7 +391,7 @@ export default function AssignmentsPage() {
           {[
             { label: "Active", value: active.length, icon: Clock },
             { label: "Submitted", value: submitted, icon: CheckCircle2 },
-            { label: "Pending", value: active.length - mySubmissions.filter((s: any) => active.some((a: any) => (a._id || a.id) === s.assignmentId)).length, icon: AlertCircle },
+            { label: "Pending", value: Math.max(0, active.length - mySubmissions.filter((s: any) => active.some((a: any) => (a._id || a.id) === s.assignmentId)).length), icon: AlertCircle },
           ].map((s) => (
             <Card key={s.label} className="bg-card border-border">
               <CardContent className="p-4 text-center">

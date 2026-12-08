@@ -53,7 +53,7 @@ export async function apiRequest(
   const token = getAuthToken();
   const headers: Record<string, string> = {};
   
-  if (data) {
+  if (data !== undefined) {
     headers["Content-Type"] = "application/json";
   }
   
@@ -66,7 +66,7 @@ export async function apiRequest(
   const res = await fetch(url, {
     method,
     headers,
-    body: data ? JSON.stringify(data) : undefined,
+    body: data !== undefined ? JSON.stringify(data) : undefined,
     credentials: "include",
   });
 

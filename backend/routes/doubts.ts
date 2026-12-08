@@ -38,8 +38,8 @@ async function getTeacherIdsForUser(user: NonNullable<AuthRequest["user"]>): Pro
 
 router.post("/doubts", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
   try {
-    const { teacherId, question } = req.body as { teacherId?: string; question?: string };
-    if (!teacherId || !question?.trim()) {
+    const { teacherId, question } = (req.body || {}) as { teacherId?: unknown; question?: unknown };
+    if (typeof teacherId !== "string" || typeof question !== "string" || !teacherId.trim() || !question.trim()) {
       return res.status(400).json({ error: "Teacher ID and question are required" });
     }
 

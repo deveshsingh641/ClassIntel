@@ -19,6 +19,7 @@ export default function QrFeedbackPage() {
   const teacherId = params?.teacherId || "";
 
   const [teacher, setTeacher] = useState<TeacherInfo | null>(null);
+  const [teacherStatus, setTeacherStatus] = useState<"loading" | "found" | "not_found">("loading");
   const [rating, setRating] = useState<number | null>(null);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -28,14 +29,21 @@ export default function QrFeedbackPage() {
   useEffect(() => {
     if (!teacherId) return;
     let cancelled = false;
+    setTeacherStatus("loading");
     fetch(withApiBase(`/api/teachers/${teacherId}`))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!cancelled && data && data.name) {
+        if (cancelled) return;
+        if (data && data.name) {
           setTeacher(data);
+          setTeacherStatus("found");
+        } else {
+          setTeacherStatus("not_found");
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setTeacherStatus("not_found");
+      });
     return () => {
       cancelled = true;
     };
@@ -45,12 +53,16 @@ export default function QrFeedbackPage() {
     setError(null);
   }, [rating, comment]);
 
-  if (!match || !teacherId) {
+  if (!match || !teacherId || teacherStatus === "not_found") {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <div className="text-center px-4">
-          <h1 className="text-2xl font-bold mb-2">Invalid QR link</h1>
-          <p className="text-muted-foreground">This feedback link is not valid.</p>
+        <div className="text-center px-4 max-w-md space-y-2">
+          <h1 className="text-2xl font-bold">Invalid or Expired QR Link</h1>
+          <p className="text-muted-foreground text-sm">
+            {teacherStatus === "not_found"
+              ? "This faculty evaluation profile could not be found."
+              : "This feedback link is not valid."}
+          </p>
         </div>
       </div>
     );

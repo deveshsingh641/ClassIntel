@@ -25,9 +25,19 @@ import http from "http";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const envPath = path.resolve(__dirname, "..", ".env");
+const envCandidates = [
+  path.resolve(__dirname, "..", ".env"),
+  path.resolve(__dirname, "..", "..", ".env"),
+  path.resolve(process.cwd(), ".env"),
+  path.resolve(process.cwd(), "..", ".env"),
+];
+const envPath = envCandidates.find((p) => fs.existsSync(p));
 const isDev = process.env.NODE_ENV !== "production";
-dotenv.config({ path: envPath });
+if (envPath) {
+  dotenv.config({ path: envPath });
+} else {
+  dotenv.config();
+}
 
 const app = express();
 app.set("trust proxy", 1);
@@ -80,7 +90,7 @@ app.use(
           ? isDev || /^https?:\/\/localhost(:\d+)?$/.test(origin)
           : parsedOrigins.includes("*") ||
             parsedOrigins.includes(origin) ||
-            /^https?:\/\/localhost(:\d+)?$/.test(origin);
+            (isDev && /^https?:\/\/localhost(:\d+)?$/.test(origin));
 
       if (isAllowed) {
         callback(null, true);
@@ -142,7 +152,11 @@ app.use((req, res, next) => {
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
       if (isDev && capturedJsonResponse) {
-        const serialized = JSON.stringify(capturedJsonResponse);
+        const sanitized =
+          typeof capturedJsonResponse === "object" && capturedJsonResponse !== null && "token" in capturedJsonResponse
+            ? { ...capturedJsonResponse, token: "[REDACTED]" }
+            : capturedJsonResponse;
+        const serialized = JSON.stringify(sanitized);
         logLine += ` :: ${serialized.length > 2000 ? serialized.slice(0, 2000) + "…" : serialized}`;
       }
 
@@ -165,22 +179,39 @@ app.use((req, res, next) => {
     app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
       if (res.headersSent) return;
       const status = err.status || err.statusCode || 500;
+      if (status >= 500) {
+        console.error("[express] Unhandled server error:", err);
+      }
       const message =
         process.env.NODE_ENV === "production" && status >= 500
           ? "Internal Server Error"
           : err.message || "Internal Server Error";
 
-      res.status(status).json({ message });
+      res.status(status).json({ error: message, message });
     });
 
     if (process.env.NODE_ENV === "production") {
-      const publicDir = path.resolve(process.cwd(), "dist", "public");
+      const publicCandidates = [
+        path.resolve(__dirname, "public"),
+        path.resolve(process.cwd(), "dist", "public"),
+      ];
+      const publicDir = publicCandidates.find((dir) => fs.existsSync(path.join(dir, "index.html"))) || publicCandidates[1];
       const indexHtmlPath = path.join(publicDir, "index.html");
       if (fs.existsSync(publicDir) && fs.existsSync(indexHtmlPath)) {
+        const assetsDir = path.join(publicDir, "assets");
+        if (fs.existsSync(assetsDir)) {
+          app.use(
+            "/assets",
+            express.static(assetsDir, {
+              immutable: true,
+              maxAge: "1y",
+              index: false,
+            }),
+          );
+        }
         app.use(
           express.static(publicDir, {
-            immutable: true,
-            maxAge: "1y",
+            maxAge: "1h",
             index: false,
           }),
         );
@@ -233,7 +264,7 @@ app.use((req, res, next) => {
                 shouldSeed = true;
               }
             } catch (dbErr) {
-              shouldSeed = true;
+              console.warn("[server] Skipping startup seed check after DB query error:", dbErr);
             }
           }
 
@@ -254,9 +285,10 @@ app.use((req, res, next) => {
 
     // Keep-alive ping mechanism for Render free tier (runs every 14 minutes)
     const renderUrl = process.env.RENDER_EXTERNAL_URL;
+    let keepAliveTimer: NodeJS.Timeout | null = null;
     if (renderUrl) {
       log(`Keep-alive pinger initialized targeting: ${renderUrl}`, "server");
-      setInterval(() => {
+      keepAliveTimer = setInterval(() => {
         try {
           log(`Sending keep-alive ping to ${renderUrl}...`, "server");
           const client = renderUrl.startsWith("https") ? https : http;
@@ -273,6 +305,18 @@ app.use((req, res, next) => {
     } else {
       log("RENDER_EXTERNAL_URL is not set. Skipping keep-alive pinger.", "server");
     }
+
+    const shutdown = async (signal: string) => {
+      log(`Received ${signal}, shutting down gracefully...`, "server");
+      if (keepAliveTimer) clearInterval(keepAliveTimer);
+      await new Promise<void>((resolve) => {
+        httpServer.close(() => resolve());
+      }).catch(() => {});
+      await disconnectDb().catch(() => {});
+      process.exit(0);
+    };
+    process.once("SIGINT", () => { void shutdown("SIGINT"); });
+    process.once("SIGTERM", () => { void shutdown("SIGTERM"); });
   } catch (error) {
     console.error("[server] Fatal server error:", error);
     await disconnectDb().catch(() => {});

@@ -20,11 +20,12 @@ export function ReplyForm({ feedbackId, onSuccess, feedbackComment }: ReplyFormP
   const queryClient = useQueryClient();
   const [content, setContent] = useState("");
 
+  const isStaff = user?.role === "teacher" || user?.role === "admin";
   const { data: templatesData } = useQuery<{
     templates: string[];
   }, Error>({
     queryKey: ["/api/ai/reply-templates", feedbackId],
-    enabled: !!feedbackComment && !!user,
+    enabled: !!feedbackComment && isStaff,
     retry: false,
     queryFn: async () => {
       try {
@@ -49,7 +50,9 @@ export function ReplyForm({ feedbackId, onSuccess, feedbackComment }: ReplyFormP
         predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/feedback/teacher/"),
       });
       queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/activity/recent"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/activity/recent"),
+      });
       setContent("");
       toast({
         title: "Reply posted",

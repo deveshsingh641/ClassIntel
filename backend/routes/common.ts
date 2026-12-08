@@ -5,16 +5,28 @@ import { type Request, type Response, type NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import multer from "multer";
 import crypto from "crypto";
+import fs from "fs";
 import { storage } from "../storage";
-import { AuditLogModel, UserModel } from "../shared/schema";
+import { AuditLogModel, UserModel, AttendanceSessionModel, AttendanceRecordModel } from "../shared/schema";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-dotenv.config({ path: path.resolve(__dirname, "..", "..", ".env") });
+const envCandidates = [
+  path.resolve(__dirname, "..", "..", ".env"),
+  path.resolve(__dirname, "..", ".env"),
+  path.resolve(process.cwd(), ".env"),
+  path.resolve(process.cwd(), "..", ".env"),
+];
+const envPath = envCandidates.find((p) => fs.existsSync(p));
+if (envPath) {
+  dotenv.config({ path: envPath });
+} else {
+  dotenv.config();
+}
 
-const rawJwtSecret = process.env.SESSION_SECRET;
+const rawJwtSecret = process.env.JWT_SECRET || process.env.SESSION_SECRET;
 if (!rawJwtSecret && process.env.NODE_ENV === "production") {
-  throw new Error("SESSION_SECRET environment variable is required in production.");
+  throw new Error("JWT_SECRET (or SESSION_SECRET) environment variable is required in production.");
 }
 export const JWT_SECRET =
   rawJwtSecret || crypto.randomBytes(32).toString("hex");
@@ -60,6 +72,75 @@ export function parsePositiveInt(value: unknown, fallback: number) {
   const n = typeof value === "string" ? parseInt(value, 10) : NaN;
   if (!Number.isFinite(n) || n <= 0) return fallback;
   return n;
+}
+
+export function safeJsonParse<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string" || !raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function stripUtf8Bom(text: string): string {
+  return text.replace(/^\uFEFF/, "");
+}
+
+export async function computeStudentAttendanceStats(studentId: string) {
+  const [records, allSessions] = await Promise.all([
+    AttendanceRecordModel.find({ studentId }).lean(),
+    AttendanceSessionModel.find({}).lean(),
+  ]);
+  const attendedSessionIds = new Set(records.map((r: any) => r.sessionId?.toString?.() ?? r.sessionId));
+
+  const sessionToSubject = new Map<string, string>();
+  for (const session of allSessions) {
+    sessionToSubject.set((session as any)._id.toString(), (session as any).subject || "Unknown");
+  }
+
+  const attendedSubjects = new Set<string>();
+  for (const rec of records) {
+    const subj = sessionToSubject.get((rec as any).sessionId?.toString?.() ?? (rec as any).sessionId);
+    if (subj) attendedSubjects.add(subj);
+  }
+
+  const relevantSessions = allSessions.filter((session) => {
+    const subj = (session as any).subject || "Unknown";
+    return attendedSubjects.size === 0 || attendedSubjects.has(subj);
+  });
+
+  const subjectMap = new Map<string, { total: number; attended: number }>();
+  let validAttended = 0;
+
+  for (const session of relevantSessions) {
+    const sid = (session as any)._id.toString();
+    const subj = (session as any).subject || "Unknown";
+    if (!subjectMap.has(subj)) subjectMap.set(subj, { total: 0, attended: 0 });
+    subjectMap.get(subj)!.total++;
+    if (attendedSessionIds.has(sid)) {
+      subjectMap.get(subj)!.attended++;
+      validAttended++;
+    }
+  }
+
+  const total = relevantSessions.length;
+  const percentage = total > 0 ? Math.min(100, Math.round((validAttended / total) * 100)) : 0;
+
+  const subjects = Array.from(subjectMap.entries()).map(([subject, data]) => ({
+    subject,
+    totalClasses: data.total,
+    attended: data.attended,
+    percentage: data.total > 0 ? Math.min(100, Math.round((data.attended / data.total) * 100)) : 0,
+  }));
+
+  return {
+    attended: validAttended,
+    total,
+    percentage,
+    subjects,
+    records: records.map((r: any) => ({ ...r, id: r._id })),
+  };
 }
 
 export interface AuthRequest extends Request {

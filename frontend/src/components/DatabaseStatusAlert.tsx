@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, WifiOff } from 'lucide-react';
+import { Loader2, WifiOff } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useMongoDBHealth } from '@/hooks/useMongoDBHealth';
 
@@ -16,7 +16,7 @@ export function DatabaseStatusAlert() {
   // Friendly alert when free-tier backend is spinning up
   if (isWakingUp || health.status === 'waking_up') {
     return (
-      <Alert className="fixed bottom-4 right-4 w-96 bg-amber-50 border-amber-300 dark:bg-amber-950/80 dark:border-amber-700 z-50 shadow-lg backdrop-blur-sm animate-in fade-in duration-300">
+      <Alert className="fixed bottom-4 right-4 w-[calc(100vw-2rem)] sm:w-96 bg-amber-50 border-amber-300 dark:bg-amber-950/80 dark:border-amber-700 z-50 shadow-lg backdrop-blur-sm animate-in fade-in duration-300">
         <Loader2 className="h-4 w-4 text-amber-600 dark:text-amber-400 animate-spin" />
         <AlertTitle className="text-amber-800 dark:text-amber-200 font-medium">Connecting to Server...</AlertTitle>
         <AlertDescription className="text-amber-700 dark:text-amber-300 text-xs mt-1.5 space-y-1">
@@ -29,7 +29,7 @@ export function DatabaseStatusAlert() {
 
   if (hasErrors) {
     return (
-      <Alert className="fixed bottom-4 right-4 w-96 bg-red-50 border-red-300 dark:bg-red-950 dark:border-red-700 z-50 shadow-lg animate-in fade-in duration-300">
+      <Alert className="fixed bottom-4 right-4 w-[calc(100vw-2rem)] sm:w-96 bg-red-50 border-red-300 dark:bg-red-950 dark:border-red-700 z-50 shadow-lg animate-in fade-in duration-300">
         <WifiOff className="h-4 w-4 text-red-600 dark:text-red-400" />
         <AlertTitle className="text-red-800 dark:text-red-200">Database Connection Error</AlertTitle>
         <AlertDescription className="text-red-700 dark:text-red-300 text-sm mt-2">

@@ -9,8 +9,6 @@ import {
   QuizAttemptModel,
   AssignmentModel,
   AssignmentSubmissionModel,
-  AttendanceRecordModel,
-  AttendanceSessionModel,
   AuditLogModel,
   ReplyModel,
   StudentRiskModel,
@@ -21,7 +19,9 @@ import {
   requireRole,
   AuthRequest,
   escapeRegex,
-  parsePositiveInt
+  parsePositiveInt,
+  computeStudentAttendanceStats,
+  safeJsonParse
 } from "./common";
 
 const router = Router();
@@ -98,7 +98,7 @@ router.patch("/admin/users/:userId/status", authenticateToken, requireRole("admi
     const { status } = req.body;
     const validStatuses = ['active', 'inactive', 'suspended'];
     
-    if (!validStatuses.includes(status)) {
+    if (typeof status !== "string" || !validStatuses.includes(status)) {
       return res.status(400).json({ error: "Invalid status" });
     }
 
@@ -119,7 +119,7 @@ router.patch("/admin/users/:userId/role", authenticateToken, requireRole("admin"
     const { role } = req.body;
     const validRoles = ['admin', 'teacher', 'student'];
     
-    if (!validRoles.includes(role)) {
+    if (typeof role !== "string" || !validRoles.includes(role)) {
       return res.status(400).json({ error: "Invalid role" });
     }
 
@@ -355,29 +355,25 @@ router.get("/activity/recent", async (req, res) => {
 // Predictive Student Performance
 router.post("/performance/predict", authenticateToken, async (req: AuthRequest, res) => {
   try {
-    const studentId = req.user!.role === "student" ? req.user!.id : (req.body.studentId || req.user!.id);
+    const requestedStudentId =
+      typeof req.body?.studentId === "string" && req.body.studentId.trim()
+        ? req.body.studentId.trim()
+        : req.user!.id;
+    const studentId = req.user!.role === "student" ? req.user!.id : requestedStudentId;
     const student = await UserModel.findById(studentId).lean();
     if (!student || (student as any).role !== "student") {
       return res.status(404).json({ error: "Student not found" });
     }
 
-    const [attendanceRecords, allSessions, quizAttempts, activeAssignmentsCount, myAssignmentSubs, feedbacks] = await Promise.all([
-      AttendanceRecordModel.find({ studentId }).lean(),
-      AttendanceSessionModel.find({}).select("_id").lean(),
+    const [attendanceStats, quizAttempts, activeAssignmentsCount, myAssignmentSubs, feedbacks] = await Promise.all([
+      computeStudentAttendanceStats(studentId),
       QuizAttemptModel.find({ studentId }).lean(),
       AssignmentModel.countDocuments({ isActive: true }),
       AssignmentSubmissionModel.countDocuments({ studentId }),
       FeedbackModel.find({ studentId }).lean(),
     ]);
 
-    const validSessionIds = new Set(allSessions.map((s: any) => s._id.toString()));
-    const attendedSet = new Set(
-      attendanceRecords
-        .map((r: any) => r.sessionId?.toString?.() ?? r.sessionId)
-        .filter((id: string) => validSessionIds.has(id)),
-    );
-    const attendancePercent =
-      allSessions.length > 0 ? Math.min(100, Math.round((attendedSet.size / allSessions.length) * 100)) : 0;
+    const attendancePercent = attendanceStats.percentage;
 
     const quizAverage = quizAttempts.length > 0
       ? Math.min(100, Math.round(quizAttempts.reduce((sum, a: any) => sum + (a.percentage || 0), 0) / quizAttempts.length))
@@ -418,7 +414,7 @@ router.post("/performance/predict", authenticateToken, async (req: AuthRequest, 
     else { predictedGrade = "F"; failProbability = 80; riskLevel = "high"; }
 
     const recommendations: string[] = [];
-    if (allSessions.length > 0 && attendancePercent < 75) recommendations.push("Improve attendance — currently below 75%");
+    if (attendanceStats.total > 0 && attendancePercent < 75) recommendations.push("Improve attendance — currently below 75%");
     if (quizAttempts.length > 0 && quizAverage < 50) recommendations.push("Focus on quiz preparation — average below 50%");
     if (activeAssignmentsCount > 0 && myAssignmentSubs < activeAssignmentsCount) recommendations.push("Complete pending course assignments on time");
     if (feedbackCount === 0) recommendations.push("Submit course feedback to boost class engagement");
@@ -464,7 +460,7 @@ router.get("/performance/my", authenticateToken, requireRole("student"), async (
     res.json({
       ...perf,
       id: (perf as any)._id,
-      recommendations: JSON.parse((perf as any).recommendations || "[]"),
+      recommendations: safeJsonParse<string[]>((perf as any).recommendations, []),
     });
   } catch (error) {
     res.status(500).json({ error: "Failed to get performance" });
@@ -477,7 +473,7 @@ router.get("/performance/all", authenticateToken, requireRole("teacher", "admin"
     const parsed = perfs.map((p: any) => ({
       ...p,
       id: p._id,
-      recommendations: JSON.parse(p.recommendations || "[]"),
+      recommendations: safeJsonParse<string[]>(p.recommendations, []),
     }));
     res.json(parsed);
   } catch (error) {

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { Router } from "express";
 import {
   AttendanceSessionModel,
@@ -9,6 +10,7 @@ import {
   AuthRequest,
   getTeacherId,
   attendanceRateLimiter,
+  computeStudentAttendanceStats,
 } from "./common";
 
 const router = Router();
@@ -32,8 +34,8 @@ router.post("/attendance/sessions", authenticateToken, requireRole("teacher", "a
         ? Math.min(240, Math.max(5, Math.round(durationMinutes)))
         : 60;
 
-    // Generate a random 6-digit passcode for checking in
-    const sessionCode = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate a cryptographically random 6-digit passcode for checking in
+    const sessionCode = crypto.randomInt(100000, 1000000).toString();
 
     const session = await AttendanceSessionModel.create({
       teacherId,
@@ -201,57 +203,8 @@ router.get("/attendance/sessions/:sessionId/records", authenticateToken, require
 
 router.get("/attendance/my-summary", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
   try {
-    const records = await AttendanceRecordModel.find({ studentId: req.user!.id }).lean();
-    const allSessions = await AttendanceSessionModel.find({}).lean();
-    const attendedSessionIds = new Set(records.map((r: any) => r.sessionId?.toString?.() ?? r.sessionId));
-
-    const sessionToSubject = new Map<string, string>();
-    for (const session of allSessions) {
-      sessionToSubject.set((session as any)._id.toString(), (session as any).subject || "Unknown");
-    }
-
-    const attendedSubjects = new Set<string>();
-    for (const rec of records) {
-      const subj = sessionToSubject.get(rec.sessionId?.toString?.() ?? rec.sessionId);
-      if (subj) attendedSubjects.add(subj);
-    }
-
-    const relevantSessions = allSessions.filter((session) => {
-      const subj = (session as any).subject || "Unknown";
-      return attendedSubjects.size === 0 || attendedSubjects.has(subj);
-    });
-
-    const subjectMap = new Map<string, { total: number; attended: number }>();
-    let validAttended = 0;
-
-    for (const session of relevantSessions) {
-      const sid = (session as any)._id.toString();
-      const subj = (session as any).subject || "Unknown";
-      if (!subjectMap.has(subj)) subjectMap.set(subj, { total: 0, attended: 0 });
-      subjectMap.get(subj)!.total++;
-      if (attendedSessionIds.has(sid)) {
-        subjectMap.get(subj)!.attended++;
-        validAttended++;
-      }
-    }
-
-    const total = relevantSessions.length;
-    const percentage = total > 0 ? Math.min(100, Math.round((validAttended / total) * 100)) : 0;
-
-    const subjects = Array.from(subjectMap.entries()).map(([subject, data]) => ({
-      subject,
-      totalClasses: data.total,
-      attended: data.attended,
-      percentage: data.total > 0 ? Math.min(100, Math.round((data.attended / data.total) * 100)) : 0,
-    }));
-
-    res.json({
-      attended: validAttended,
-      total,
-      percentage,
-      subjects,
-      records: records.map((r: any) => ({ ...r, id: r._id })),
-    });
+    const summary = await computeStudentAttendanceStats(req.user!.id);
+    res.json(summary);
   } catch (error) {
     console.error("Attendance summary error:", error);
     res.status(500).json({ error: "Failed to get attendance summary" });
