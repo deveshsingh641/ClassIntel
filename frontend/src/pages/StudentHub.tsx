@@ -290,7 +290,7 @@ function OverviewTab({ stats }: { stats: any }) {
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">Evaluated Grade</span>
                       <Badge className="font-mono text-sm px-2.5 py-0.5">
-                        {stats.performance.predictedGrade || "B+"}
+                        {stats.performance.predictedGrade || "—"}
                       </Badge>
                     </div>
                     <div className="flex items-center justify-between">

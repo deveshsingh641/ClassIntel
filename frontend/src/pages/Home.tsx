@@ -26,6 +26,15 @@ interface PublicStats {
   totalFeedback: number;
   totalDepartments: number;
   totalQuizzes: number;
+  averageRating: number;
+  responseRate: number;
+  atRiskCount: number;
+  sentiment: {
+    positivePercent: number;
+    neutralPercent: number;
+    negativePercent: number;
+  };
+  topTopics: string[];
 }
 
 export default function Home() {
@@ -113,7 +122,7 @@ export default function Home() {
                   <div className="flex items-center gap-2">
                     <Activity className="h-4 w-4 text-primary" />
                     <span className="text-xs font-mono font-medium text-foreground">
-                      FACULTY INTELLIGENCE SNAPSHOT
+                      INSTITUTION TELEMETRY SNAPSHOT
                     </span>
                   </div>
                   <Badge variant="outline" className="text-[10px] font-mono">
@@ -125,18 +134,24 @@ export default function Home() {
                   <div className="grid grid-cols-3 gap-3">
                     <div className="rounded-lg border border-border bg-background p-3">
                       <p className="text-[11px] text-muted-foreground">Avg Rating</p>
-                      <p className="text-xl font-bold font-mono tabular-nums mt-0.5">4.7</p>
-                      <p className="text-[10px] text-teal-600 dark:text-teal-400 font-medium">+0.3 vs prev</p>
+                      <p className="text-xl font-bold font-mono tabular-nums mt-0.5">
+                        {publicStats ? publicStats.averageRating.toFixed(1) : "—"}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">across reviews</p>
                     </div>
                     <div className="rounded-lg border border-border bg-background p-3">
                       <p className="text-[11px] text-muted-foreground">Response</p>
-                      <p className="text-xl font-bold font-mono tabular-nums mt-0.5">92%</p>
-                      <p className="text-[10px] text-muted-foreground">within 48h</p>
+                      <p className="text-xl font-bold font-mono tabular-nums mt-0.5">
+                        {publicStats ? `${publicStats.responseRate}%` : "—"}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">acknowledged</p>
                     </div>
                     <div className="rounded-lg border border-border bg-background p-3">
                       <p className="text-[11px] text-muted-foreground">At-Risk</p>
-                      <p className="text-xl font-bold font-mono tabular-nums mt-0.5">2</p>
-                      <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">flagged early</p>
+                      <p className="text-xl font-bold font-mono tabular-nums mt-0.5">
+                        {publicStats ? publicStats.atRiskCount : "—"}
+                      </p>
+                      <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">cohort flags</p>
                     </div>
                   </div>
 
@@ -144,17 +159,37 @@ export default function Home() {
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-medium text-foreground">Lecture Sentiment Distribution</span>
-                      <span className="font-mono text-muted-foreground">74% positive</span>
+                      <span className="font-mono text-muted-foreground">
+                        {publicStats ? `${publicStats.sentiment.positivePercent}% positive` : "—"}
+                      </span>
                     </div>
                     <div className="h-2 w-full rounded-full bg-muted overflow-hidden flex">
-                      <div className="h-full bg-primary" style={{ width: "74%" }} />
-                      <div className="h-full bg-amber-500" style={{ width: "18%" }} />
-                      <div className="h-full bg-rose-500" style={{ width: "8%" }} />
+                      <div
+                        className="h-full bg-primary transition-all duration-500"
+                        style={{ width: `${publicStats?.sentiment.positivePercent ?? 0}%` }}
+                      />
+                      <div
+                        className="h-full bg-amber-500 transition-all duration-500"
+                        style={{ width: `${publicStats?.sentiment.neutralPercent ?? 0}%` }}
+                      />
+                      <div
+                        className="h-full bg-rose-500 transition-all duration-500"
+                        style={{ width: `${publicStats?.sentiment.negativePercent ?? 0}%` }}
+                      />
                     </div>
-                    <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
-                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-primary" />Positive</span>
-                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-500" />Neutral</span>
-                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-rose-500" />Needs Review</span>
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-primary" />
+                        Positive ({publicStats ? `${publicStats.sentiment.positivePercent}%` : "—"})
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-amber-500" />
+                        Neutral ({publicStats ? `${publicStats.sentiment.neutralPercent}%` : "—"})
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-rose-500" />
+                        Needs Review ({publicStats ? `${publicStats.sentiment.negativePercent}%` : "—"})
+                      </span>
                     </div>
                   </div>
 
@@ -162,21 +197,27 @@ export default function Home() {
                   <div className="space-y-2 pt-1 border-t border-border">
                     <p className="text-xs font-medium text-foreground">Extracted Lecture Topics</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {["Teaching Clarity", "Practical Labs", "Code Walkthroughs", "Doubt Resolution"].map((tag) => (
-                        <Badge key={tag} variant="secondary" className="text-xs font-normal">
-                          {tag}
-                        </Badge>
-                      ))}
+                      {publicStats && publicStats.topTopics.length > 0 ? (
+                        publicStats.topTopics.map((tag) => (
+                          <Badge key={tag} variant="secondary" className="text-xs font-normal">
+                            {tag}
+                          </Badge>
+                        ))
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          {publicStats ? "No topic clusters extracted yet" : "Loading live topics..."}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  {/* Sample Action Item */}
+                  {/* QR Workflow Highlight */}
                   <div className="rounded-lg border border-border bg-muted/30 p-3 flex items-start gap-2.5">
                     <CheckCircle2 className="h-4 w-4 text-primary shrink-0 mt-0.5" />
                     <div className="text-xs">
-                      <p className="font-medium text-foreground">QR Lecture Pulse Enabled</p>
+                      <p className="font-medium text-foreground">QR Classroom Feedback Ready</p>
                       <p className="text-muted-foreground mt-0.5">
-                        Anonymous 10-second check-ins available per faculty profile without student login friction.
+                        Each faculty profile generates a scannable SVG QR card for anonymous post-lecture check-ins.
                       </p>
                     </div>
                   </div>

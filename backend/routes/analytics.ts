@@ -11,7 +11,9 @@ import {
   AssignmentSubmissionModel,
   AttendanceRecordModel,
   AttendanceSessionModel,
-  AuditLogModel
+  AuditLogModel,
+  ReplyModel,
+  StudentRiskModel,
 } from "@shared/schema";
 import * as intelligence from "../intelligence";
 import {
@@ -140,17 +142,59 @@ router.patch("/admin/users/:userId/role", authenticateToken, requireRole("admin"
 // Public Platform Stats for Landing Page
 router.get("/stats/public", async (_req, res) => {
   try {
-    const [totalTeachers, totalFeedback, departments, totalQuizzes] = await Promise.all([
+    const [totalTeachers, feedbackDocs, departments, totalQuizzes, atRiskCount] = await Promise.all([
       TeacherModel.countDocuments({}),
-      FeedbackModel.countDocuments({}),
+      FeedbackModel.find({}).select("rating comment readAt resolvedAt").lean(),
       TeacherModel.distinct("department"),
       QuizModel.countDocuments({ isActive: true }),
+      StudentRiskModel.countDocuments({ riskLevel: { $in: ["high", "medium"] } }),
     ]);
+
+    const totalFeedback = feedbackDocs.length;
+    const averageRating =
+      totalFeedback > 0
+        ? Number((feedbackDocs.reduce((sum, f: any) => sum + (Number(f.rating) || 0), 0) / totalFeedback).toFixed(1))
+        : 0;
+
+    let respondedCount = 0;
+    if (totalFeedback > 0) {
+      const fbIds = feedbackDocs.map((f: any) => f._id.toString());
+      const repliedSet = new Set(
+        (
+          await ReplyModel.distinct("feedbackId", {
+            feedbackId: { $in: fbIds },
+            userRole: { $in: ["teacher", "admin"] },
+          })
+        ).map((id: any) => id?.toString?.() ?? String(id)),
+      );
+      respondedCount = feedbackDocs.filter(
+        (f: any) => f.readAt || f.resolvedAt || repliedSet.has(f._id.toString()),
+      ).length;
+    }
+    const responseRate = totalFeedback > 0 ? Math.min(100, Math.round((respondedCount / totalFeedback) * 100)) : 0;
+
+    const comments = feedbackDocs
+      .map((f: any) => (typeof f.comment === "string" ? f.comment.trim() : ""))
+      .filter(Boolean);
+
+    const sentimentBatch = intelligence.batchSentiment(comments);
+    const topicBatch = intelligence.batchTopicExtraction(comments);
+    const topTopics = (topicBatch.frequency || []).slice(0, 4).map((t) => t.label);
+
     res.json({
       totalTeachers,
       totalFeedback,
       totalDepartments: departments.filter(Boolean).length,
       totalQuizzes,
+      averageRating,
+      responseRate,
+      atRiskCount,
+      sentiment: {
+        positivePercent: Math.round(sentimentBatch.aggregate.positivePercent || 0),
+        neutralPercent: Math.round(sentimentBatch.aggregate.neutralPercent || 0),
+        negativePercent: Math.round(sentimentBatch.aggregate.negativePercent || 0),
+      },
+      topTopics,
     });
   } catch (error) {
     console.error("Public stats error:", error);
