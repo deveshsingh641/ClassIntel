@@ -22,6 +22,21 @@ const LOCAL_MONGODB_URI =
   "mongodb://127.0.0.1:27017/lecture_feedback_system";
 
 let isConnected = false;
+let listenersRegistered = false;
+
+function registerConnectionListeners() {
+  if (listenersRegistered) return;
+  listenersRegistered = true;
+  mongoose.connection.on("disconnected", () => {
+    isConnected = false;
+  });
+  mongoose.connection.on("error", () => {
+    isConnected = false;
+  });
+  mongoose.connection.on("connected", () => {
+    isConnected = true;
+  });
+}
 
 function parsePositiveInt(value: unknown, fallback: number) {
   const n = typeof value === "string" ? parseInt(value, 10) : NaN;
@@ -34,7 +49,8 @@ mongoose.set("bufferCommands", false);
 mongoose.set("bufferTimeoutMS", 0);
 
 export async function connectDb() {
-  if (isConnected) return;
+  if (isConnected && mongoose.connection.readyState === 1) return;
+  registerConnectionListeners();
 
   const isProduction = process.env.NODE_ENV === "production";
 

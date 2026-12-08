@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Users, Search, Filter, MoreHorizontal, Mail, Shield, Ban, CheckCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import { Users, Search, MoreHorizontal, Mail, Shield, Ban, CheckCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -58,7 +58,7 @@ export function UserManagement() {
   const { toast } = useToast();
 
   const limit = 20;
-  const { data, isLoading, refetch } = useQuery<UsersResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<UsersResponse>({
     queryKey: ['/api/admin/users', page, limit, searchTerm, roleFilter, statusFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -135,16 +135,26 @@ export function UserManagement() {
 
   const getRoleBadge = (role: string) => {
     const colors = {
-      admin: 'bg-emerald-100 text-emerald-800',
-      teacher: 'bg-blue-100 text-blue-800',
-      student: 'bg-green-100 text-green-800',
+      admin: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/20',
+      teacher: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/20',
+      student: 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/20',
     };
     return (
-      <Badge className={colors[role as keyof typeof colors] || 'bg-gray-100 text-gray-800'}>
+      <Badge variant="outline" className={colors[role as keyof typeof colors] || ''}>
         {role}
       </Badge>
     );
   };
+
+  if (isError) {
+    return (
+      <Card>
+        <CardContent className="py-10 text-center text-destructive text-sm">
+          Failed to load users. Please refresh or check your admin permissions.
+        </CardContent>
+      </Card>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -251,7 +261,7 @@ export function UserManagement() {
                   <TableCell className="text-right">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" className="h-8 w-8 p-0">
+                        <Button variant="ghost" className="h-8 w-8 p-0" aria-label={`Actions for ${user.name}`}>
                           <MoreHorizontal className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -307,9 +317,11 @@ export function UserManagement() {
                           </DropdownMenuItem>
                         )}
                         
-                        <DropdownMenuItem>
-                          <Mail className="h-4 w-4 mr-2" />
-                          Send Email
+                        <DropdownMenuItem asChild>
+                          <a href={`mailto:${user.email}`} className="flex items-center cursor-pointer">
+                            <Mail className="h-4 w-4 mr-2" />
+                            Send Email
+                          </a>
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>

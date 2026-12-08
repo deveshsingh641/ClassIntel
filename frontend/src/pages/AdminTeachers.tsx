@@ -25,7 +25,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Users, MessageSquare, Star, Trash2, Plus, GraduationCap } from "lucide-react";
+import { Trash2, Plus } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Teacher } from "@shared/schema";
@@ -304,8 +304,7 @@ export default function AdminTeachers() {
               <AlertDialogTitle>Remove Teacher</AlertDialogTitle>
               <AlertDialogDescription>
                 Are you sure you want to remove {teacherToDelete?.name} from the
-                system? This action cannot be undone and will also delete all
-                associated feedback.
+                system? This action cannot be undone and removes their linked feedback and doubts.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

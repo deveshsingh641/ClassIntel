@@ -8,3 +8,11 @@ vite.config.ts.*
 .env.*
 .replit
 .local
+
+# Local prep docs, one-off generators, and portfolio screenshots
+/ClassIntel_Dossier.html
+/ClassIntel_Technical_Dossier_and_Interview_Prep.*
+/generate_pdf.mjs
+/test-pdf.mjs
+/screenshots/
+/PROJECT_DEFENSE_GUIDE.md

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
-import { withApiBase, getApiBaseUrl } from "@/lib/queryClient";
+import { withApiBase, getApiBaseUrl, queryClient } from "@/lib/queryClient";
 
 export type UserRole = "student" | "teacher" | "admin";
 
@@ -24,7 +24,7 @@ interface SignupData {
   name: string;
   email: string;
   password: string;
-  role: "student" | "teacher";
+  role?: "student";
   department?: string;
 }
 
@@ -36,8 +36,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isDev = import.meta.env.DEV;
 
   useEffect(() => {
+    let cancelled = false;
+
     const initAuth = async () => {
-      // Log the API base URL at startup
       const base = getApiBaseUrl();
       if (isDev) {
         console.log("[auth] API base:", base || "(relative /api)");
@@ -47,18 +48,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const storedUser = localStorage.getItem("user");
 
       if (!token || !storedUser) {
-        setUser(null);
-        setIsLoading(false);
+        if (!cancelled) {
+          setUser(null);
+          setIsLoading(false);
+        }
         return;
       }
 
-      // Retry logic: when the dev server restarts after code changes, the
-      // backend may not be ready yet.  We retry a few times before giving up
-      // so a temporary network blip doesn't wipe credentials.
       const MAX_RETRIES = 3;
-      const RETRY_DELAY = 1500; // ms
+      const RETRY_DELAY = 1500;
 
       for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        if (cancelled) return;
         try {
           const response = await fetch(withApiBase("/api/auth/me"), {
             method: "GET",
@@ -70,42 +71,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
 
           if (response.ok) {
-            // Token is valid — refresh user data
             const freshUser = await response.json();
             localStorage.setItem("user", JSON.stringify(freshUser));
-            setUser(freshUser);
-            setIsLoading(false);
+            if (!cancelled) {
+              setUser(freshUser);
+              setIsLoading(false);
+            }
             return;
           }
 
-          // 401 / 403 means the token is genuinely rejected (expired, secret
-          // changed, revoked).  Only in this case do we clear credentials.
-          if (response.status === 401 || response.status === 403) {
-            if (isDev) {
-              console.warn(
-                "Auth token rejected (status",
-                response.status,
-                ") — clearing session"
-              );
-            }
+          if (response.status === 401 || response.status === 403 || response.status === 404) {
             localStorage.removeItem("token");
             localStorage.removeItem("user");
-            setUser(null);
-            setIsLoading(false);
+            queryClient.clear();
+            if (!cancelled) {
+              setUser(null);
+              setIsLoading(false);
+            }
             return;
           }
-
-          // Any other server error (500, 502, etc.) — the token might still be
-          // fine but the server is having issues.  Fall through to retry / use
-          // cached user.
-          if (isDev) {
-            console.warn(
-              `Auth check returned ${response.status}, attempt ${attempt + 1}/${MAX_RETRIES + 1}`
-            );
-          }
         } catch (networkError) {
-          // Network error (server not reachable, e.g. still restarting after
-          // code changes).  Do NOT clear credentials — retry instead.
           if (isDev) {
             console.warn(
               `Auth check network error (attempt ${attempt + 1}/${MAX_RETRIES + 1}):`,
@@ -114,26 +99,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        // Wait before retrying (skip wait on last attempt)
         if (attempt < MAX_RETRIES) {
           await new Promise((r) => setTimeout(r, RETRY_DELAY));
         }
       }
 
-      // All retries exhausted but no definitive 401/403 received.
-      // Keep the stored user so the session survives server restarts.
-      if (isDev) {
-        console.warn("Server unreachable after retries — using cached session");
+      if (!cancelled) {
+        try {
+          setUser(JSON.parse(storedUser));
+        } catch {
+          setUser(null);
+        }
+        setIsLoading(false);
       }
-      try {
-        setUser(JSON.parse(storedUser));
-      } catch {
-        setUser(null);
-      }
-      setIsLoading(false);
     };
 
     initAuth();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const login = async (email: string, password: string) => {
@@ -147,11 +131,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
       if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || "Login failed");
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `Login failed (HTTP ${response.status})`);
       }
 
       const data = await response.json();
+      queryClient.clear();
       localStorage.setItem("token", data.token);
       localStorage.setItem("user", JSON.stringify(data.user));
       setUser(data.user);
@@ -171,11 +156,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
       if (!response.ok) {
-        const result = await response.json();
-        throw new Error(result.error || "Signup failed");
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || `Signup failed (HTTP ${response.status})`);
       }
 
       const result = await response.json();
+      queryClient.clear();
       localStorage.setItem("token", result.token);
       localStorage.setItem("user", JSON.stringify(result.user));
       setUser(result.user);
@@ -193,13 +179,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           Authorization: `Bearer ${token}`,
         },
         credentials: "include",
-      }).catch(() => {
-        // Ignore network errors on logout; we still clear local state.
-      });
+      }).catch(() => {});
     }
     setUser(null);
     localStorage.removeItem("token");
     localStorage.removeItem("user");
+    queryClient.clear();
   };
 
   return (

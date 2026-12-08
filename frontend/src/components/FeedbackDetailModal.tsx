@@ -10,8 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Star, Calendar, User, MessageSquare, Clock, TrendingUp, ThumbsUp, Award, Activity } from "lucide-react";
 import { FeedbackThread } from "./FeedbackThread";
 import type { Feedback } from "@shared/schema";
-import { useState } from "react";
-import { apiRequest } from "@/lib/queryClient";
+import { useState, useEffect } from "react";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 interface FeedbackDetailModalProps {
   feedback: Feedback | null;
@@ -24,6 +25,22 @@ export function FeedbackDetailModal({
   isOpen,
   onClose,
 }: FeedbackDetailModalProps) {
+  const { toast } = useToast();
+  const [analysis, setAnalysis] = useState<{
+    sentiment: string;
+    sentimentScore: number;
+    qualityScore: number;
+    keywords: string[];
+  } | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [acknowledging, setAcknowledging] = useState(false);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAnalysis(null);
+    setAnalysisError(null);
+  }, [feedback?.id]);
+
   if (!feedback) return null;
 
   const getRatingLabel = (rating: number) => {
@@ -37,14 +54,20 @@ export function FeedbackDetailModal({
     return labels[rating] || "Unknown";
   };
 
-  const [analysis, setAnalysis] = useState<{
-    sentiment: string;
-    sentimentScore: number;
-    qualityScore: number;
-    keywords: string[];
-  } | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const handleAcknowledge = async () => {
+    if (acknowledging) return;
+    setAcknowledging(true);
+    try {
+      await apiRequest("POST", `/api/feedback/${feedback.id}/read`);
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/received"] });
+      toast({ title: "Feedback marked as read" });
+      onClose();
+    } catch {
+      onClose();
+    } finally {
+      setAcknowledging(false);
+    }
+  };
 
   const handleAnalyze = async () => {
     if (analyzing) return;
@@ -145,7 +168,7 @@ export function FeedbackDetailModal({
 
         <div className="space-y-6 py-4">
           {/* Enhanced Meta Information */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="flex items-center gap-3 p-4 bg-gradient-to-br from-blue-50 to-blue-100 dark:from-blue-950 dark:to-blue-900 rounded-lg border border-blue-200 dark:border-blue-800 hover-lift animate-fadeScale">
               <div className="h-10 w-10 rounded-full bg-blue-500/20 flex items-center justify-center">
                 <Calendar className="h-5 w-5 text-blue-600 dark:text-blue-400" />
@@ -230,9 +253,9 @@ export function FeedbackDetailModal({
                 </code>
               </div>
               <div className="flex justify-between items-center p-2 bg-background/50 rounded">
-                <span className="text-muted-foreground font-medium">Student ID:</span>
+                <span className="text-muted-foreground font-medium">Student:</span>
                 <code className="bg-muted px-2 py-1 rounded text-xs font-mono hover-scale">
-                  {feedback.studentId}
+                  {feedback.isAnonymous ? "Anonymous" : feedback.studentId || "Verified"}
                 </code>
               </div>
             </div>
@@ -295,11 +318,12 @@ export function FeedbackDetailModal({
               Close
             </Button>
             <Button
-              className="flex-1 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white hover-lift transition-bounce"
-              onClick={onClose}
+              className="flex-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white hover-lift transition-bounce"
+              onClick={handleAcknowledge}
+              disabled={acknowledging}
             >
               <ThumbsUp className="h-4 w-4 mr-2" />
-              Acknowledge Feedback
+              {acknowledging ? "Saving..." : feedback.readAt ? "Already Acknowledged" : "Acknowledge & Mark Read"}
             </Button>
           </div>
         </div>

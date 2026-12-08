@@ -181,9 +181,13 @@ export default function MyFeedback() {
                             size="sm"
                             variant="outline"
                             onClick={() => resolveMutation.mutate(item.id)}
-                            disabled={!!item.resolvedAt || resolveMutation.isPending}
+                            disabled={!!item.resolvedAt || (resolveMutation.isPending && resolveMutation.variables === item.id)}
                           >
-                            {item.resolvedAt ? "Resolved" : resolveMutation.isPending ? "Saving..." : "Mark resolved"}
+                            {item.resolvedAt
+                              ? "Resolved"
+                              : resolveMutation.isPending && resolveMutation.variables === item.id
+                                ? "Saving..."
+                                : "Mark resolved"}
                           </Button>
                         </TableCell>
                       </TableRow>

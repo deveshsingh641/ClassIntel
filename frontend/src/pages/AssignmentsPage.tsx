@@ -3,13 +3,12 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { withApiBase } from "@/lib/queryClient";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Progress } from "@/components/ui/progress";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger
 } from "@/components/ui/dialog";
@@ -17,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ClipboardList, Plus, Clock, CheckCircle2, AlertCircle, Star, ChevronDown, ChevronUp, Send, FileText, Calendar, User
 } from "lucide-react";
-import { formatDistanceToNow, format, isPast, differenceInDays } from "date-fns";
+import { format, isPast, differenceInDays } from "date-fns";
 
 function getHeaders(json = false) {
   const token = localStorage.getItem("token");
@@ -26,8 +25,15 @@ function getHeaders(json = false) {
   return h;
 }
 
+function safeParseDate(value: unknown): Date | null {
+  if (!value) return null;
+  const d = new Date(String(value));
+  return isNaN(d.getTime()) ? null : d;
+}
+
 function DueBadge({ dueDate }: { dueDate: string }) {
-  const due = new Date(dueDate);
+  const due = safeParseDate(dueDate);
+  if (!due) return <Badge variant="outline" className="text-[10px]">No due date</Badge>;
   const past = isPast(due);
   const daysLeft = differenceInDays(due, new Date());
 
@@ -44,12 +50,13 @@ function CreateAssignmentDialog({ onSuccess }: { onSuccess: () => void }) {
 
   const create = useMutation({
     mutationFn: async () => {
+      const parsedMarks = parseInt(form.maxMarks, 10);
+      const maxMarks = Number.isFinite(parsedMarks) && parsedMarks > 0 ? parsedMarks : 100;
       const res = await fetch(withApiBase("/api/assignments"), {
         method: "POST", headers: getHeaders(true),
-        body: JSON.stringify({ ...form, maxMarks: parseInt(form.maxMarks) }),
-
+        body: JSON.stringify({ ...form, maxMarks }),
       });
-      if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed"); }
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "Failed"); }
       return res.json();
     },
     onSuccess: () => {
@@ -96,42 +103,55 @@ function CreateAssignmentDialog({ onSuccess }: { onSuccess: () => void }) {
 }
 
 /* ─── Submit Dialog (Student) ─── */
-function SubmitDialog({ assignment, onSuccess }: { assignment: any; onSuccess: () => void }) {
+function SubmitDialog({
+  assignment,
+  existingText,
+  onSuccess,
+}: {
+  assignment: any;
+  existingText?: string;
+  onSuccess: () => void;
+}) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(existingText || "");
 
   const submit = useMutation({
     mutationFn: async () => {
       const res = await fetch(withApiBase(`/api/assignments/${assignment._id || assignment.id}/submit`), {
         method: "POST", headers: getHeaders(true), body: JSON.stringify({ text }),
       });
-      if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed"); }
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "Failed"); }
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Submitted!" });
+      toast({ title: existingText ? "Submission updated!" : "Submitted!" });
       setOpen(false);
-      setText("");
       onSuccess();
     },
     onError: (e: Error) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(val) => {
+        setOpen(val);
+        if (val) setText(existingText || "");
+      }}
+    >
       <DialogTrigger asChild>
-        <Button size="sm" className="bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0 gap-1.5">
-          <Send className="h-3.5 w-3.5" /> Submit
+        <Button size="sm" variant={existingText ? "outline" : "default"} className={existingText ? "gap-1.5" : "bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0 gap-1.5"}>
+          <Send className="h-3.5 w-3.5" /> {existingText ? "Update" : "Submit"}
         </Button>
       </DialogTrigger>
       <DialogContent className="glass-card sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Send className="h-5 w-5 text-emerald-500" /> Submit: {assignment.title}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Send className="h-5 w-5 text-emerald-500" /> {existingText ? "Update Submission" : "Submit"}: {assignment.title}</DialogTitle>
         </DialogHeader>
         <Textarea placeholder="Write your answer / solution here..." rows={8} value={text} onChange={e => setText(e.target.value)} className="mt-3" />
         <Button className="w-full mt-2 bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0" onClick={() => submit.mutate()} disabled={submit.isPending || !text.trim()}>
-          {submit.isPending ? "Submitting..." : "Submit Assignment"}
+          {submit.isPending ? "Saving..." : existingText ? "Update Submission" : "Submit Assignment"}
         </Button>
       </DialogContent>
     </Dialog>
@@ -162,7 +182,10 @@ function SubmissionsPanel({ assignment }: { assignment: any }) {
       const res = await fetch(withApiBase(`/api/assignments/${aId}/submissions/${subId}/grade`), {
         method: "PUT", headers: getHeaders(true), body: JSON.stringify({ grade, gradeFeedback }),
       });
-      if (!res.ok) throw new Error("Failed to grade");
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        throw new Error(e.error || "Failed to grade submission");
+      }
       return res.json();
     },
     onSuccess: () => {
@@ -192,12 +215,39 @@ function SubmissionsPanel({ assignment }: { assignment: any }) {
                   {sub.grade != null && <Badge className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 text-[10px]">{sub.grade}/{assignment.maxMarks}</Badge>}
                 </div>
                 <p className="text-xs text-muted-foreground line-clamp-2">{sub.text}</p>
-                <div className="flex gap-2">
-                  <Input type="number" placeholder="Grade" className="h-7 text-xs w-20" value={g.grade}
-                    onChange={e => setGrades({ ...grades, [subId]: { ...g, grade: e.target.value } })} />
-                  <Input placeholder="Feedback (optional)" className="h-7 text-xs flex-1" value={g.feedback}
-                    onChange={e => setGrades({ ...grades, [subId]: { ...g, feedback: e.target.value } })} />
-                  <Button size="sm" className="h-7 text-xs" onClick={() => gradeMut.mutate({ subId, grade: parseFloat(g.grade), gradeFeedback: g.feedback })}>
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    type="number"
+                    placeholder={`0-${assignment.maxMarks}`}
+                    min={0}
+                    max={assignment.maxMarks}
+                    className="h-7 text-xs w-24"
+                    value={g.grade}
+                    onChange={e => setGrades({ ...grades, [subId]: { ...g, grade: e.target.value } })}
+                  />
+                  <Input
+                    placeholder="Feedback (optional)"
+                    className="h-7 text-xs flex-1 min-w-[140px]"
+                    value={g.feedback}
+                    onChange={e => setGrades({ ...grades, [subId]: { ...g, feedback: e.target.value } })}
+                  />
+                  <Button
+                    size="sm"
+                    className="h-7 text-xs"
+                    disabled={gradeMut.isPending}
+                    onClick={() => {
+                      const num = Number(g.grade);
+                      if (g.grade.trim() === "" || !Number.isFinite(num) || num < 0 || num > assignment.maxMarks) {
+                        toast({
+                          title: "Invalid grade",
+                          description: `Enter a score between 0 and ${assignment.maxMarks}.`,
+                          variant: "destructive",
+                        });
+                        return;
+                      }
+                      gradeMut.mutate({ subId, grade: num, gradeFeedback: g.feedback });
+                    }}
+                  >
                     <CheckCircle2 className="h-3 w-3 mr-1" />Grade
                   </Button>
                 </div>
@@ -216,12 +266,14 @@ function AssignmentCard({ assignment, role, mySubmissions }: { assignment: any; 
   const aId = assignment._id || assignment.id;
   const submitted = mySubmissions.some((s: any) => s.assignmentId === aId);
   const mySub = mySubmissions.find((s: any) => s.assignmentId === aId);
+  const due = safeParseDate(assignment.dueDate);
+  const pastDue = due ? isPast(due) : false;
 
   return (
     <Card className="glass-card hover-lift transition-all overflow-hidden">
-      <div className={`h-1 bg-gradient-to-r ${isPast(new Date(assignment.dueDate)) ? "from-red-500 to-rose-400" : "from-emerald-500 to-green-400"}`} />
+      <div className={`h-1 bg-gradient-to-r ${pastDue ? "from-red-500 to-rose-400" : "from-emerald-500 to-green-400"}`} />
       <CardContent className="p-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <h3 className="font-semibold">{assignment.title}</h3>
@@ -229,23 +281,38 @@ function AssignmentCard({ assignment, role, mySubmissions }: { assignment: any; 
               <Badge variant="outline" className="text-[10px]">{assignment.subject}</Badge>
             </div>
             <p className="text-sm text-muted-foreground mb-2 line-clamp-2">{assignment.description}</p>
-            <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
               <span className="flex items-center gap-1"><User className="h-3 w-3" />{assignment.teacherName}</span>
               <span className="flex items-center gap-1"><Star className="h-3 w-3" />{assignment.maxMarks} marks</span>
-              <span className="flex items-center gap-1"><Calendar className="h-3 w-3" />{format(new Date(assignment.dueDate), "MMM d, h:mm a")}</span>
+              <span className="flex items-center gap-1"><Calendar className="h-3 w-3" />{due ? format(due, "MMM d, h:mm a") : "No due date"}</span>
             </div>
             {role === "student" && submitted && mySub && (
-              <div className="mt-2 p-2 bg-emerald-500/5 border border-emerald-500/20 rounded-lg text-xs">
-                <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                  <CheckCircle2 className="h-3 w-3" /> Submitted
-                </span>
-                {mySub.grade != null && <span className="ml-4 text-muted-foreground">Grade: {mySub.grade}/{assignment.maxMarks}</span>}
+              <div className="mt-2 p-2.5 bg-emerald-500/5 border border-emerald-500/20 rounded-lg text-xs space-y-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
+                    <CheckCircle2 className="h-3 w-3" /> Submitted
+                  </span>
+                  {mySub.grade != null && (
+                    <Badge variant="secondary" className="text-[11px]">
+                      Grade: {mySub.grade}/{assignment.maxMarks}
+                    </Badge>
+                  )}
+                </div>
+                {mySub.gradeFeedback && (
+                  <p className="text-muted-foreground">
+                    <span className="font-medium text-foreground">Feedback:</span> {mySub.gradeFeedback}
+                  </p>
+                )}
               </div>
             )}
             {(role === "teacher" || role === "admin") && <div className="mt-3"><SubmissionsPanel assignment={assignment} /></div>}
           </div>
-          {role === "student" && !submitted && !isPast(new Date(assignment.dueDate)) && (
-            <SubmitDialog assignment={assignment} onSuccess={() => qc.invalidateQueries({ queryKey: ["/api/assignments/my-submissions/all"] })} />
+          {role === "student" && !pastDue && (!submitted || mySub?.grade == null) && (
+            <SubmitDialog
+              assignment={assignment}
+              existingText={submitted ? mySub?.text : undefined}
+              onSuccess={() => qc.invalidateQueries({ queryKey: ["/api/assignments/my-submissions/all"] })}
+            />
           )}
         </div>
       </CardContent>
@@ -259,7 +326,7 @@ export default function AssignmentsPage() {
   const qc = useQueryClient();
   const role = user?.role || "student";
 
-  const { data: assignments = [], isLoading } = useQuery<any[]>({
+  const { data: assignments = [], isLoading, isError } = useQuery<any[]>({
     queryKey: ["/api/assignments"],
     queryFn: async () => {
       const res = await fetch(withApiBase("/api/assignments"), { headers: getHeaders() });
@@ -278,14 +345,20 @@ export default function AssignmentsPage() {
     enabled: role === "student",
   });
 
-  const active = assignments.filter((a: any) => !isPast(new Date(a.dueDate)));
-  const past = assignments.filter((a: any) => isPast(new Date(a.dueDate)));
+  const active = assignments.filter((a: any) => {
+    const d = safeParseDate(a.dueDate);
+    return !d || !isPast(d);
+  });
+  const past = assignments.filter((a: any) => {
+    const d = safeParseDate(a.dueDate);
+    return Boolean(d && isPast(d));
+  });
   const submitted = (mySubmissions || []).length;
 
   return (
     <div className="container max-w-4xl mx-auto px-4 py-8 space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-500 flex items-center justify-center shadow-lg shadow-violet-500/25">
             <ClipboardList className="h-6 w-6 text-white" />
@@ -330,6 +403,10 @@ export default function AssignmentsPage() {
         <TabsContent value="active" className="space-y-3 mt-4">
           {isLoading ? (
             [1,2,3].map(i => <Skeleton key={i} className="h-36 rounded-2xl" />)
+          ) : isError ? (
+            <Card className="glass-card"><CardContent className="p-12 text-center text-destructive">
+              Failed to load assignments. Please try again.
+            </CardContent></Card>
           ) : active.length === 0 ? (
             <Card className="glass-card"><CardContent className="p-12 text-center">
               <ClipboardList className="h-12 w-12 mx-auto mb-3 text-muted-foreground/20" />

@@ -4,27 +4,6 @@ import fs from "fs";
 import path from "path";
 import { execSync } from "child_process";
 
-// server deps to bundle to reduce openat(2) syscalls
-// which helps cold start times
-const allowlist = [
-  "bcryptjs",
-  "cors",
-  "csv-parser",
-  "dotenv",
-  "express",
-  "express-rate-limit",
-  "jsonwebtoken",
-  "mongoose",
-  "multer",
-  "nanoid",
-  "openai",
-  "pdf-parse",
-  "puppeteer",
-  "ws",
-  "zod",
-  "zod-validation-error",
-];
-
 async function buildAll() {
   await rm("dist", { recursive: true, force: true });
 

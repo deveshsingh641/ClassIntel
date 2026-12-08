@@ -120,16 +120,6 @@ router.get("/teachers/search", async (req, res) => {
   }
 });
 
-router.get("/teachers/feedback", async (_req, res) => {
-  try {
-    const list = await storage.getTeachers();
-    res.json(list);
-  } catch (error) {
-    console.error("Get teachers (feedback) error:", error);
-    res.status(500).json({ error: "Failed to get teachers" });
-  }
-});
-
 router.get("/teachers/:id", async (req, res) => {
   try {
     const teacher = await storage.getTeacher(req.params.id);
@@ -173,24 +163,28 @@ router.post("/admin/teachers/bulk-import", authenticateToken, requireRole("admin
         .pipe(csv())
         .on('data', (row) => {
           try {
-            if (!row.name || !row.email || !row.department || !row.subject) {
+            const email = typeof row.email === "string" ? row.email.trim().toLowerCase() : "";
+            const name = typeof row.name === "string" ? row.name.trim() : "";
+            const department = typeof row.department === "string" ? row.department.trim() : "";
+            const subject = typeof row.subject === "string" ? row.subject.trim() : "";
+            if (!name || !email || !department || !subject) {
               errors.push(`Row with email ${row.email || 'unknown'} missing required fields`);
               return;
             }
 
             const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            if (!emailRegex.test(row.email)) {
-              errors.push(`Invalid email format: ${row.email}`);
+            if (!emailRegex.test(email)) {
+              errors.push(`Invalid email format: ${email}`);
               return;
             }
 
+            const phone = typeof row.phone === "string" ? row.phone.trim() : "";
             teachers.push({
-              name: row.name.trim(),
-              email: row.email.trim().toLowerCase(),
-              department: row.department.trim(),
-              subject: row.subject.trim(),
-              phone: row.phone?.trim() || null,
-              bio: row.bio?.trim() || null,
+              name,
+              department,
+              subject,
+              contactInfo: [email, phone].filter(Boolean).join(" | "),
+              bio: row.bio?.trim() || undefined,
             });
           } catch (error) {
             errors.push(`Error processing row: ${error}`);

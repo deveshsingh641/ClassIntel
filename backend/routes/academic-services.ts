@@ -1,38 +1,44 @@
 import { Router } from "express";
-import csv from "csv-parser";
-import { Readable } from "stream";
-import { createRequire } from "module";
-const require = createRequire(import.meta.url);
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { PDFParse } = require("pdf-parse");
+import { PDFParse } from "pdf-parse";
 import { storage } from "../storage";
 import * as intelligence from "../intelligence";
 import {
   LectureSummaryModel,
   CourseDocumentModel,
   RagChatModel,
-  TeacherModel,
-  UserModel,
-  TopicAnalysisModel,
   StudentRiskModel,
-  AISuggestionModel,
-  SentimentSnapshotModel,
   AlertModel,
   ActionItemModel,
   WeeklyDigestModel,
-  QuizModel
+  QuizModel,
+  DoubtModel,
 } from "@shared/schema";
 import {
   authenticateToken,
   requireRole,
   AuthRequest,
   getTeacherId,
-  escapeRegex,
   upload,
   ABUSIVE_WORDS
 } from "./common";
 
 const router = Router();
+
+function safeJsonParse<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string" || !raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+async function assertTeacherOwnershipOrAdmin(req: AuthRequest, teacherId: string): Promise<boolean> {
+  if (req.user!.role === "admin") return true;
+  if (req.user!.role !== "teacher") return false;
+  const myTeacherId = await getTeacherId(req.user!);
+  return !!myTeacherId && myTeacherId === teacherId;
+}
 
 // Feedback Analysis Routes
 
@@ -43,6 +49,12 @@ router.post("/ai/analyze-feedback/:id", authenticateToken, async (req: AuthReque
 
     if (!fb) {
       return res.status(404).json({ error: "Feedback not found" });
+    }
+
+    const isOwnerStudent = req.user!.role === "student" && fb.studentId === req.user!.id;
+    const isOwnerTeacherOrAdmin = await assertTeacherOwnershipOrAdmin(req, fb.teacherId);
+    if (!isOwnerStudent && !isOwnerTeacherOrAdmin) {
+      return res.status(403).json({ error: "Insufficient permissions to analyze this feedback" });
     }
     
     const sentiment = intelligence.analyzeSentiment(fb.comment || "");
@@ -95,24 +107,28 @@ router.post("/ai/detect-toxic", authenticateToken, async (req: AuthRequest, res)
   }
 });
 
-router.post("/ai/teacher-summary/:id", authenticateToken, async (req: AuthRequest, res) => {
+router.post("/ai/teacher-summary/:id", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const teacherId = req.params.id;
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "You can only generate summaries for your own profile" });
+    }
     const teacher = await storage.getTeacher(teacherId);
+    if (!teacher) return res.status(404).json({ error: "Teacher not found" });
+
     const feedbackList = await storage.getFeedbackByTeacher(teacherId);
     const count = feedbackList.length;
     const avg = count > 0 ? (feedbackList.reduce((s, f) => s + f.rating, 0) / count).toFixed(1) : "0.0";
 
     const comments = feedbackList.map(f => f.comment || "").filter(c => c.trim());
 
-    let summary = `System calculated summary of ${count} feedback submissions. The teacher has an average rating of ${avg}/5.0.`;
-    let strengths = ["Good subject explanation", "Approachable during query sessions"];
-    let improvements = ["Incorporate more practical class examples", "Optimize course pacing"];
+    let summary = count > 0
+      ? `Summary across ${count} feedback submissions: average rating ${avg}/5.0.`
+      : "No feedback submissions received yet. Once students submit reviews, an AI summary will be generated.";
+    let strengths: string[] = [];
+    let improvements: string[] = [];
 
     if (comments.length > 0) {
-      const sentiment = intelligence.batchSentiment(comments);
-      const topics = intelligence.batchTopicExtraction(comments);
-
       const topicLabels: Record<string, string> = {
         pace: "Teaching Pace",
         clarity: "Clarity & Explanation",
@@ -126,10 +142,9 @@ router.post("/ai/teacher-summary/:id", authenticateToken, async (req: AuthReques
         organization: "Organization & Preparation"
       };
 
-      const suggestions = intelligence.generateSuggestions(comments, teacher?.name || "Teacher", teacher?.subject || "General");
+      const suggestions = intelligence.generateSuggestions(comments, teacher.name || "Teacher", teacher.subject || "General");
       summary = suggestions.summary;
 
-      // Group feedback comments by topic and check the average rating for feedback items mentioning each topic.
       const topicStats: Record<string, { sum: number; count: number }> = {};
       for (const f of feedbackList) {
         const comment = f.comment || "";
@@ -144,27 +159,23 @@ router.post("/ai/teacher-summary/:id", authenticateToken, async (req: AuthReques
         }
       }
 
-      const extractedStrengths: string[] = [];
-      const extractedImprovements: string[] = [];
-
       for (const [topicKey, stats] of Object.entries(topicStats)) {
         const labelName = topicLabels[topicKey] || topicKey;
         const topicAvg = stats.sum / stats.count;
         if (topicAvg >= 3.5) {
-          extractedStrengths.push(labelName);
+          strengths.push(labelName);
         } else {
-          extractedImprovements.push(labelName);
+          improvements.push(labelName);
         }
       }
 
-      if (extractedStrengths.length > 0) strengths = extractedStrengths.slice(0, 3);
-      if (extractedImprovements.length > 0) improvements = extractedImprovements.slice(0, 3);
-      
-      if (strengths.length === 0 && improvements.length > 0) {
-        strengths = ["Subject knowledge depth"];
+      strengths = strengths.slice(0, 3);
+      improvements = improvements.slice(0, 3);
+      if (strengths.length === 0 && Number(avg) >= 3.5) {
+        strengths = ["Consistent student satisfaction"];
       }
-      if (improvements.length === 0 && strengths.length > 0) {
-        improvements = ["Maintain active class participation"];
+      if (improvements.length === 0 && Number(avg) < 3.5) {
+        improvements = ["Review lecture pacing and clarity", "Add more practical examples"];
       }
     }
 
@@ -197,8 +208,8 @@ router.get("/ai/teacher-summary/:id", async (req, res) => {
 
     res.json({
       summary: summary.summary,
-      strengths: JSON.parse(summary.strengths || "[]"),
-      improvements: JSON.parse(summary.improvements || "[]"),
+      strengths: safeJsonParse<string[]>(summary.strengths, []),
+      improvements: safeJsonParse<string[]>(summary.improvements, []),
       generatedAt: summary.generatedAt,
     });
   } catch (error: any) {
@@ -209,15 +220,30 @@ router.get("/ai/teacher-summary/:id", async (req, res) => {
 
 router.post("/ai/recommend-teachers", authenticateToken, async (req: AuthRequest, res) => {
   try {
+    const { preferences } = (req.body || {}) as { preferences?: string };
+    const prefText = typeof preferences === "string" ? preferences.trim().toLowerCase() : "";
+    const prefTokens = prefText.split(/\s+/).filter((w) => w.length >= 2);
+
     const teachers = await storage.getTeachers();
     const dbUser = req.user ? await storage.getUser(req.user.id) : null;
-    const department = dbUser?.department || "";
+    const userDept = (dbUser?.department || "").toLowerCase();
 
-    const recommendations = teachers
-      .filter((t) => !department || t.department === department)
-      .sort((a, b) => (b.averageRating || 0) - (a.averageRating || 0))
+    const scored = teachers.map((t) => {
+      const haystack = `${t.name} ${t.subject} ${t.department} ${t.bio || ""} ${t.teachingPhilosophy || ""}`.toLowerCase();
+      let score = (t.averageRating || 0) * 2;
+      if (userDept && t.department.toLowerCase() === userDept) score += 2;
+      for (const tok of prefTokens) {
+        if (t.subject.toLowerCase().includes(tok)) score += 6;
+        else if (t.department.toLowerCase().includes(tok)) score += 4;
+        else if (haystack.includes(tok)) score += 3;
+      }
+      return { teacher: t, score };
+    });
+
+    const recommendations = scored
+      .sort((a, b) => b.score - a.score || (b.teacher.averageRating || 0) - (a.teacher.averageRating || 0))
       .slice(0, 3)
-      .map((t) => ({
+      .map(({ teacher: t }) => ({
         id: (t as any).id || (t as any)._id,
         name: t.name,
         department: t.department,
@@ -244,31 +270,6 @@ router.post("/ai/improve-feedback", authenticateToken, requireRole("student"), a
   } catch (error: any) {
     console.error("Improve feedback error:", error);
     res.status(500).json({ error: error?.message || "Failed to improve feedback" });
-  }
-});
-
-router.post("/ai/chat", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    const { message } = req.body as { message?: string };
-    if (!message || typeof message !== "string" || !message.trim()) {
-      return res.status(400).json({ error: "Message is required" });
-    }
-
-    const lower = message.toLowerCase();
-    let response = "I am your course study assistant. Ask me about attendance, quizzes, or materials.";
-
-    if (lower.includes("attendance")) {
-      response = "You can view your subject-wise attendance logs and input session check-in passcodes on the Attendance tab.";
-    } else if (lower.includes("quiz")) {
-      response = "Your active class quizzes can be accessed and completed in the Quizzes tab.";
-    } else if (lower.includes("feedback")) {
-      response = "You can submit feedback for your teachers by browsing them from your student workspace.";
-    }
-
-    res.json({ response });
-  } catch (error: any) {
-    console.error("Chatbot error:", error);
-    res.status(500).json({ error: error?.message || "Failed to process chat message" });
   }
 });
 
@@ -312,34 +313,18 @@ router.post("/ai/reply-templates", authenticateToken, async (req: AuthRequest, r
   }
 });
 
-router.get("/ai/feedback-analysis/:id", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    const feedbackId = req.params.id;
-    const analysis = await storage.getFeedbackAnalysis(feedbackId);
-
-    if (!analysis) {
-      return res.status(404).json({ error: "No analysis available" });
-    }
-
-    res.json({
-      sentiment: analysis.sentiment,
-      sentimentScore: analysis.sentimentScore,
-      qualityScore: analysis.qualityScore,
-      keywords: JSON.parse(analysis.keywords || "[]"),
-      analyzedAt: analysis.analyzedAt,
-    });
-  } catch (error: any) {
-    console.error("Get feedback analysis error:", error);
-    res.status(500).json({ error: error?.message || "Failed to get analysis" });
-  }
-});
-
-// AI Insights, Weekly Digest, Action Items, and Doubt Auto-Answer endpoints
+// AI Insights, Weekly Digest, and Action Items endpoints
 
 router.post("/ai/categorize-feedback/:feedbackId", authenticateToken, async (req: AuthRequest, res) => {
   try {
     const feedback = await storage.getFeedbackById(req.params.feedbackId);
     if (!feedback) return res.status(404).json({ error: "Feedback not found" });
+
+    const isOwnerStudent = req.user!.role === "student" && feedback.studentId === req.user!.id;
+    const isOwnerTeacherOrAdmin = await assertTeacherOwnershipOrAdmin(req, feedback.teacherId);
+    if (!isOwnerStudent && !isOwnerTeacherOrAdmin) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
 
     const result = intelligence.extractTopics(feedback.comment || "");
     const categories = result.topics.map(t => t.topic);
@@ -356,115 +341,65 @@ router.post("/ai/categorize-feedback/:feedbackId", authenticateToken, async (req
   }
 });
 
-router.post("/ai/auto-answer-doubt", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    const { question, teacherId } = req.body as { question?: string; teacherId?: string };
-    if (!question?.trim()) return res.status(400).json({ error: "Question is required" });
-
-    const lower = question.toLowerCase();
-    let answer = "This doubt has been posted to the teacher's doubt wall. They will review it and reply soon.";
-
-    const query: any = {};
-    if (teacherId) {
-      const teacher = await storage.getTeacher(teacherId);
-      if (teacher) {
-        query.subject = teacher.subject;
-      } else {
-        query.teacherId = teacherId;
-      }
-    }
-
-    const docs = await CourseDocumentModel.find(query).lean();
-    if (docs.length > 0) {
-      const queryWords = lower.split(/\s+/).filter(w => w.length > 3);
-      let bestChunk = "";
-      let bestScore = 0;
-      let docTitle = "";
-
-      for (const doc of docs) {
-        const chunks = JSON.parse((doc as any).chunks || "[]");
-        for (const chunk of chunks) {
-          const chunkLower = chunk.toLowerCase();
-          let score = 0;
-          for (const word of queryWords) {
-            if (chunkLower.includes(word)) score++;
-          }
-          if (score > bestScore) {
-            bestScore = score;
-            bestChunk = chunk;
-            docTitle = (doc as any).title;
-          }
-        }
-      }
-
-      if (bestScore > 0) {
-        answer = `**Auto-Answer from Course Material ("${docTitle}")**:\n\n${bestChunk.substring(0, 400)}...`;
-      }
-    }
-
-    if (!answer.includes("Auto-Answer")) {
-      if (lower.includes("mongodb") || lower.includes("mongoose") || lower.includes("schema")) {
-        answer = "**MongoDB & Mongoose Guide**:\n\nMongoDB is a document database storing data in flexible JSON-like documents (BSON). Mongoose is an ODM (Object Data Modeling) library for MongoDB and Node.js. It manages relationships between data, provides schema validation, and is used to translate between code objects and database documents.";
-      } else if (lower.includes("sql") || lower.includes("relational") || lower.includes("table")) {
-        answer = "**SQL vs NoSQL**:\n\nSQL databases are relational, table-based, and use structured query language with predefined schemas. NoSQL databases (like MongoDB) are non-relational, document-based, and scale horizontally by adding more servers instead of upgrading hardware.";
-      } else if (lower.includes("index") || lower.includes("performance") || lower.includes("search")) {
-        answer = "**Indexing & Search**:\n\nIndexes support the efficient execution of queries in MongoDB. Without indexes, MongoDB must perform a collection scan (scan every document in a collection) to select those documents matching the query statement. You can create text indexes for fast keyword search.";
-      }
-    }
-
-    res.json({ answer, isAiGenerated: true });
-  } catch (error: any) {
-    console.error("Auto answer doubt error:", error);
-    res.status(500).json({ error: error?.message || "Failed to process doubt auto-answer" });
-  }
-});
-
-router.get("/ai/weekly-digest/:teacherId", authenticateToken, async (req: AuthRequest, res) => {
+router.get("/ai/weekly-digest/:teacherId", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const { teacherId } = req.params;
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
     const digest = await WeeklyDigestModel.findOne({ teacherId }).sort({ generatedAt: -1 }).lean();
     if (!digest) return res.status(404).json({ error: "No digest found" });
 
     res.json({
       ...digest,
       id: digest._id,
-      topStrengths: JSON.parse((digest as any).topStrengths || "[]"),
-      focusAreas: JSON.parse((digest as any).focusAreas || "[]"),
+      topStrengths: safeJsonParse<string[]>((digest as any).topStrengths, []),
+      focusAreas: safeJsonParse<string[]>((digest as any).focusAreas, []),
     });
   } catch (error) {
     res.status(500).json({ error: "Failed to load digest" });
   }
 });
 
-router.post("/ai/weekly-digest/:teacherId", authenticateToken, async (req: AuthRequest, res) => {
+router.post("/ai/weekly-digest/:teacherId", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const { teacherId } = req.params;
-    const teacher = await storage.getTeacher(teacherId);
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
     const feedbackList = await storage.getFeedbackByTeacher(teacherId);
     const comments = feedbackList.map(f => f.comment || "").filter(c => c.trim());
 
     const sentiment = intelligence.batchSentiment(comments);
     const topics = intelligence.batchTopicExtraction(comments);
+    const avgRating = feedbackList.length > 0
+      ? feedbackList.reduce((s, f) => s + f.rating, 0) / feedbackList.length
+      : 0;
 
-    const headline = feedbackList.length > 0 
-      ? `Performance summary: rating holds steady at ${(feedbackList.reduce((s,f)=>s+f.rating, 0) / feedbackList.length).toFixed(1)}/5.0`
+    const headline = feedbackList.length > 0
+      ? `Weekly summary: ${avgRating.toFixed(1)}/5.0 across ${feedbackList.length} review(s)`
       : "No feedback gathered yet this week";
     
-    const ratingTrend = sentiment.aggregate.avgPolarity > 0.1 
-      ? "improving" 
-      : sentiment.aggregate.avgPolarity < -0.1 
-      ? "declining" 
-      : "stable";
+    const ratingTrend = sentiment.aggregate.avgPolarity > 0.1
+      ? "improving"
+      : sentiment.aggregate.avgPolarity < -0.1
+        ? "declining"
+        : "stable";
 
-    const topStrengths = topics.frequency.slice(0, 2).map(f => `${f.label} (${f.count} mentions)`) || [];
-    if (topStrengths.length === 0) topStrengths.push("Good subject knowledge");
+    const topStrengths = avgRating >= 3.5
+      ? topics.frequency.slice(0, 2).map(f => `${f.label} (${f.count} mentions)`)
+      : [];
+    const focusAreas = avgRating < 3.5
+      ? topics.frequency.slice(0, 3).map(f => `${f.label} (${f.count} mentions)`)
+      : topics.frequency.slice(2, 4).map(f => `${f.label} (${f.count} mentions)`);
 
-    const focusAreas = topics.frequency.slice(2, 4).map(f => `${f.label} (${f.count} mentions)`) || [];
-    if (focusAreas.length === 0) focusAreas.push("Pacing class examples");
-
-    const studentEngagement = `${feedbackList.length} student feedback responses processed. Check-ins are active.`;
-    const motivationalNote = "Your commitment to teaching clarity is making a positive impact. Keep up the excellent work!";
-    const weekSummary = `Analyzed student feedbacks: ${sentiment.aggregate.positivePercent}% positive, ${sentiment.aggregate.negativePercent}% negative. The overall average score remains positive.`;
+    const studentEngagement = `${feedbackList.length} student feedback response(s) processed.`;
+    const motivationalNote = avgRating >= 3.5 || feedbackList.length === 0
+      ? "Keep engaging with student doubts and maintaining structured sessions."
+      : "Review the focus areas above to boost clarity and student satisfaction next week.";
+    const weekSummary = feedbackList.length > 0
+      ? `Analyzed ${comments.length} comment(s): ${sentiment.aggregate.positivePercent}% positive, ${sentiment.aggregate.negativePercent}% negative (avg polarity ${sentiment.aggregate.avgPolarity.toFixed(2)}).`
+      : "No written feedback comments submitted yet.";
 
     const digest = await WeeklyDigestModel.create({
       teacherId,
@@ -490,9 +425,12 @@ router.post("/ai/weekly-digest/:teacherId", authenticateToken, async (req: AuthR
   }
 });
 
-router.get("/ai/action-items/:teacherId", authenticateToken, async (req: AuthRequest, res) => {
+router.get("/ai/action-items/:teacherId", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const { teacherId } = req.params;
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
     const items = await ActionItemModel.find({ teacherId }).sort({ generatedAt: -1 }).lean();
     res.json({ items: items.map((i: any) => ({ ...i, id: i._id })) });
   } catch (error) {
@@ -500,22 +438,20 @@ router.get("/ai/action-items/:teacherId", authenticateToken, async (req: AuthReq
   }
 });
 
-router.post("/ai/action-items/:teacherId", authenticateToken, async (req: AuthRequest, res) => {
+router.post("/ai/action-items/:teacherId", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const { teacherId } = req.params;
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
     const feedbackList = await storage.getFeedbackByTeacher(teacherId);
     const comments = feedbackList.map(f => f.comment || "").filter(c => c.trim());
 
-    // Generate local action items based on extracted topics
-    const topicsResult = intelligence.batchTopicExtraction(comments);
-    
-    // Clear old pending items to keep list fresh
     await ActionItemModel.deleteMany({ teacherId, status: "pending" });
 
     const newItems: any[] = [];
     const suggestionsResult = intelligence.generateSuggestions(comments);
 
-    // Map suggestions to ActionItem schema
     for (const sug of suggestionsResult.suggestions) {
       const item = await ActionItemModel.create({
         teacherId,
@@ -528,12 +464,11 @@ router.post("/ai/action-items/:teacherId", authenticateToken, async (req: AuthRe
       newItems.push({ ...item.toObject(), id: item._id });
     }
 
-    // Fallback default action items if no feedback is available yet
     if (newItems.length === 0) {
       const fallbacks = [
         { action: "Introduce periodic checkpoints to gauge student understanding.", priority: "medium", category: "engagement", basedOn: "General Setup" },
         { action: "Publish lecture slides and reading references before each class.", priority: "low", category: "resources", basedOn: "General Setup" },
-        { action: "Establish regular Office Hours slots for answering doubts.", priority: "high", category: "communication", basedOn: "General Setup" }
+        { action: "Share a QR feedback link at the end of lectures for quick student pulse checks.", priority: "high", category: "communication", basedOn: "General Setup" }
       ];
       for (const f of fallbacks) {
         const item = await ActionItemModel.create({
@@ -555,15 +490,26 @@ router.post("/ai/action-items/:teacherId", authenticateToken, async (req: AuthRe
   }
 });
 
-router.patch("/ai/action-items/:itemId/status", authenticateToken, async (req: AuthRequest, res) => {
+router.patch("/ai/action-items/:itemId/status", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const { status } = req.body as { status?: string };
-    if (!status) return res.status(400).json({ error: "Status is required" });
+    const validStatuses = ["pending", "in-progress", "completed", "dismissed"];
+    if (!status || !validStatuses.includes(status)) {
+      return res.status(400).json({ error: "Valid status is required" });
+    }
 
-    const item = await ActionItemModel.findByIdAndUpdate(req.params.itemId, { status }, { new: true });
-    if (!item) return res.status(404).json({ error: "Action item not found" });
+    const existing = await ActionItemModel.findById(req.params.itemId).lean();
+    if (!existing) return res.status(404).json({ error: "Action item not found" });
+    if (!(await assertTeacherOwnershipOrAdmin(req, (existing as any).teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
 
-    res.json({ ...item.toObject(), id: item._id });
+    const item = await ActionItemModel.findByIdAndUpdate(
+      req.params.itemId,
+      { status },
+      { new: true, runValidators: true },
+    );
+    res.json({ ...item!.toObject(), id: item!._id });
   } catch (error) {
     res.status(500).json({ error: "Failed to update action item status" });
   }
@@ -573,35 +519,39 @@ router.get("/ai/predict-trend/:teacherId", authenticateToken, async (req: AuthRe
   try {
     const { teacherId } = req.params;
     const feedbackList = await storage.getFeedbackByTeacher(teacherId);
-    
-    let predictedRating = 4.2;
-    let trend: "improving" | "declining" | "stable" = "stable";
-    let confidence = 0.85;
-    let reasoning = "No feedback gathered yet to evaluate rating trends. Defaulting to general expectations.";
 
-    if (feedbackList.length > 0) {
-      const ratings = feedbackList.map(f => f.rating);
-      const avg = ratings.reduce((a, b) => a + b, 0) / ratings.length;
-      predictedRating = parseFloat(avg.toFixed(1));
-
-      // Simple prediction logic based on last 3 entries vs all
-      const recent = ratings.slice(0, 3);
-      const recentAvg = recent.reduce((a, b) => a + b, 0) / recent.length;
-      
-      if (recentAvg > avg + 0.1) {
-        trend = "improving";
-        reasoning = `Recent feedback ratings (${recentAvg.toFixed(1)}) show an upward trend compared to the overall average (${avg.toFixed(1)}). Students report strong explanation clarity.`;
-      } else if (recentAvg < avg - 0.1) {
-        trend = "declining";
-        reasoning = `Recent feedback ratings (${recentAvg.toFixed(1)}) show a downward trend compared to the overall average (${avg.toFixed(1)}). Pacing and visual examples should be reviewed.`;
-      } else {
-        trend = "stable";
-        reasoning = `Feedback ratings are stable around ${avg.toFixed(1)}/5.0. Classroom delivery matches expectations.`;
-      }
-      confidence = Math.min(0.95, 0.6 + feedbackList.length * 0.05);
+    if (feedbackList.length < 2) {
+      return res.json({
+        hasEnoughData: false,
+        predictedRating: null,
+        trend: "stable",
+        confidence: 0,
+        reasoning: feedbackList.length === 0
+          ? "No feedback gathered yet to evaluate rating trends."
+          : "At least 2 feedback submissions are needed to project a rating trend.",
+      });
     }
 
+    const ratings = feedbackList.map(f => f.rating);
+    const avg = ratings.reduce((a, b) => a + b, 0) / ratings.length;
+    const predictedRating = parseFloat(avg.toFixed(1));
+
+    const recent = ratings.slice(0, 3);
+    const recentAvg = recent.reduce((a, b) => a + b, 0) / recent.length;
+    let trend: "improving" | "declining" | "stable" = "stable";
+    let reasoning = `Feedback ratings are stable around ${avg.toFixed(1)}/5.0. Classroom delivery matches expectations.`;
+
+    if (recentAvg > avg + 0.1) {
+      trend = "improving";
+      reasoning = `Recent feedback ratings (${recentAvg.toFixed(1)}) show an upward trend compared to the overall average (${avg.toFixed(1)}).`;
+    } else if (recentAvg < avg - 0.1) {
+      trend = "declining";
+      reasoning = `Recent feedback ratings (${recentAvg.toFixed(1)}) show a downward trend compared to the overall average (${avg.toFixed(1)}).`;
+    }
+    const confidence = Math.min(0.95, 0.55 + feedbackList.length * 0.05);
+
     res.json({
+      hasEnoughData: true,
       predictedRating,
       trend,
       confidence,
@@ -616,19 +566,18 @@ router.get("/ai/predict-trend/:teacherId", authenticateToken, async (req: AuthRe
 
 router.post("/lectures/summarize", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
-    const teacherId = await getTeacherId(req.user!);
+    const teacherId = (await getTeacherId(req.user!)) || req.user!.id;
     const { title, subject, transcript, duration, summary: reqSummary, keyTopics: reqKeyTopics, flashcards: reqFlashcards } = req.body as {
       title?: string; subject?: string; transcript?: string; duration?: number;
       summary?: string; keyTopics?: string[]; flashcards?: Array<{ question: string; answer: string }>;
     };
-    if (!title?.trim() || !transcript?.trim()) {
+    if (typeof title !== "string" || typeof transcript !== "string" || !title.trim() || !transcript.trim()) {
       return res.status(400).json({ error: "Title and transcript are required" });
     }
 
-    // Use requested summary/topics/flashcards if provided, otherwise generate local defaults
     const summary = reqSummary?.trim() || (transcript.substring(0, 300) + (transcript.length > 300 ? "..." : ""));
     const keyTopics = reqKeyTopics && reqKeyTopics.length > 0 ? reqKeyTopics : ["General Lecture"];
-    const flashcards = reqFlashcards && reqFlashcards.length > 0 ? reqFlashcards : [{ question: "What topic was covered?", answer: title || "Lecture Topic" }];
+    const flashcards = reqFlashcards && reqFlashcards.length > 0 ? reqFlashcards : [{ question: "What topic was covered?", answer: title.trim() }];
 
     const lecture = await LectureSummaryModel.create({
       teacherId,
@@ -664,72 +613,13 @@ router.get("/lectures", authenticateToken, async (req: AuthRequest, res) => {
     const parsed = lectures.map((l: any) => ({
       ...l,
       id: l._id,
-      keyTopics: JSON.parse(l.keyTopics || "[]"),
-      flashcards: JSON.parse(l.flashcards || "[]"),
+      keyTopics: safeJsonParse<string[]>(l.keyTopics, []),
+      flashcards: safeJsonParse<any[]>(l.flashcards, []),
     }));
     res.json(parsed);
   } catch (error) {
     res.status(500).json({ error: "Failed to get lectures" });
   }
-});
-
-router.get("/lectures/:id", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    const lecture = await LectureSummaryModel.findById(req.params.id).lean();
-    if (!lecture) return res.status(404).json({ error: "Lecture not found" });
-    res.json({
-      ...lecture,
-      id: (lecture as any)._id,
-      keyTopics: JSON.parse((lecture as any).keyTopics || "[]"),
-      flashcards: JSON.parse((lecture as any).flashcards || "[]"),
-    });
-  } catch (error) {
-    res.status(500).json({ error: "Failed to get lecture" });
-  }
-});
-
-// Additional Routes
-
-router.post("/ai/suggestions", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
-  try {
-    const teacherId = await getTeacherId(req.user!);
-    const suggestions = [
-      "Improve interaction in class by using regular quiz checkpoints.",
-      "Optimize course pacing to match student comprehension rates.",
-      "Maintain active communication during designated query office hours.",
-    ];
-
-    const doc = await AISuggestionModel.create({
-      teacherId,
-      suggestions: JSON.stringify(suggestions),
-    });
-
-    res.json({ id: doc._id, suggestions });
-  } catch (error) {
-    console.error("AI suggestions error:", error);
-    res.status(500).json({ error: "Failed to generate suggestions" });
-  }
-});
-
-router.get("/ai/suggestions", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    let teacherId = req.query.teacherId as string;
-    if (req.user!.role === "teacher") {
-      teacherId = await getTeacherId(req.user!);
-    }
-    if (!teacherId) return res.status(400).json({ error: "teacherId is required" });
-
-    const doc = await AISuggestionModel.findOne({ teacherId }).sort({ createdAt: -1 }).lean();
-    if (!doc) return res.json([]);
-
-    res.json(JSON.parse((doc as any).suggestions || "[]"));
-  } catch (error) {
-    res.status(500).json({ error: "Failed to load suggestions" });
-  }
-});
-
-router.post("/ai/quizzes/generate", authenticateToken, requireRole("teacher", "admin"), async (_req: AuthRequest, res) => {
-  res.status(400).json({ error: "AI Quiz generation is disabled. Please create quizzes manually." });
 });
 
 router.post("/rag/documents/:id/generate-quiz", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
@@ -742,14 +632,13 @@ router.post("/rag/documents/:id/generate-quiz", authenticateToken, requireRole("
 
     const quizQuestions = intelligence.generateQuizFromText(doc.title, doc.content);
     
-    // Create the Quiz in the DB
-    const teacherId = await getTeacherId(req.user!);
+    const teacherId = (await getTeacherId(req.user!)) || req.user!.id;
     const quiz = await QuizModel.create({
       teacherId,
       title: `Generated Quiz: ${doc.title}`,
       subject: doc.subject || "General",
       questions: JSON.stringify(quizQuestions),
-      duration: 15, // 15 minutes default
+      duration: 15,
       isActive: true,
     });
 
@@ -769,61 +658,17 @@ router.post("/rag/documents/:id/generate-quiz", authenticateToken, requireRole("
 
 // Local Heuristics & Reports
 
-router.get("/intelligence/sentiment-snapshots", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    let teacherId = req.query.teacherId as string;
-    if (req.user!.role === "teacher") {
-      teacherId = await getTeacherId(req.user!);
-    }
-    if (!teacherId) return res.status(400).json({ error: "teacherId is required" });
-
-    const snapshots = await SentimentSnapshotModel.find({ teacherId }).sort({ date: 1 }).limit(100).lean();
-    res.json(snapshots.map((s: any) => ({ ...s, id: s._id })));
-  } catch (error) {
-    res.status(500).json({ error: "Failed to get sentiment snapshots" });
-  }
-});
-
-router.get("/intelligence/topics", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    let teacherId = req.query.teacherId as string;
-    if (req.user!.role === "teacher") {
-      teacherId = await getTeacherId(req.user!);
-    }
-    if (!teacherId) return res.status(400).json({ error: "teacherId is required" });
-
-    const topics = await TopicAnalysisModel.find({ teacherId }).lean();
-    res.json(topics.map((t: any) => ({ ...t, id: t._id })));
-  } catch (error) {
-    res.status(500).json({ error: "Failed to get topic analysis" });
-  }
-});
-
-router.get("/intelligence/student-risk", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
-  try {
-    let teacherId = req.query.teacherId as string;
-    if (req.user!.role === "teacher") {
-      teacherId = await getTeacherId(req.user!);
-    }
-
-    const query: any = {};
-    if (teacherId) query.teacherId = teacherId;
-
-    const risks = await StudentRiskModel.find(query).sort({ riskScore: -1 }).lean();
-    res.json(risks.map((r: any) => ({ ...r, id: r._id, alerts: JSON.parse(r.alerts || "[]") })));
-  } catch (error) {
-    res.status(500).json({ error: "Failed to get student risks" });
-  }
-});
-
 router.get("/intelligence/risk/:teacherId", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const { teacherId } = req.params;
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
     const risks = await StudentRiskModel.find({ teacherId }).lean();
     
     const students = risks.map((r: any) => {
-      const parsedFactors = JSON.parse(r.factors || "[]");
-      const parsedRecs = JSON.parse(r.recommendations || "[]");
+      const parsedFactors = safeJsonParse<any[]>(r.factors, []);
+      const parsedRecs = safeJsonParse<string[]>(r.recommendations, []);
       
       const score = r.riskScore ?? 0;
       const level = r.riskLevel || "low";
@@ -873,17 +718,23 @@ router.get("/intelligence/risk/:teacherId", authenticateToken, requireRole("teac
 router.post("/intelligence/risk/:teacherId", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const { teacherId } = req.params;
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
     const { students } = req.body as { students?: Array<{ name: string; attendance: number; marks: number; engagementScore?: number }> };
     
-    if (!Array.isArray(students)) {
+    if (!Array.isArray(students) || students.length === 0) {
       return res.status(400).json({ error: "Students list is required" });
     }
 
     const saved = [];
     for (const s of students) {
-      const attendance = s.attendance ?? 75;
-      const marks = s.marks ?? 50;
-      const engagement = s.engagementScore ?? 50;
+      const name = typeof s.name === "string" ? s.name.trim() : "";
+      if (!name) continue;
+
+      const attendance = Math.min(100, Math.max(0, Number.isFinite(Number(s.attendance)) ? Number(s.attendance) : 75));
+      const marks = Math.min(100, Math.max(0, Number.isFinite(Number(s.marks)) ? Number(s.marks) : 50));
+      const engagement = Math.min(100, Math.max(0, Number.isFinite(Number(s.engagementScore)) ? Number(s.engagementScore) : 50));
 
       const riskScore = Math.min(100, Math.max(0, Math.round(
         100 - (attendance * 0.35 + marks * 0.45 + engagement * 0.20)
@@ -910,10 +761,10 @@ router.post("/intelligence/risk/:teacherId", authenticateToken, requireRole("tea
       if (recommendations.length === 0) recommendations.push("Maintain current performance levels");
 
       const doc = await StudentRiskModel.findOneAndUpdate(
-        { teacherId, studentName: s.name },
+        { teacherId, studentName: name },
         {
           teacherId,
-          studentName: s.name,
+          studentName: name,
           riskLevel,
           riskScore,
           attendance,
@@ -935,75 +786,96 @@ router.post("/intelligence/risk/:teacherId", authenticateToken, requireRole("tea
   }
 });
 
-router.get("/intelligence/alerts", authenticateToken, async (req: AuthRequest, res) => {
+router.get("/intelligence/alerts/:teacherId", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
-    const query: any = {};
-    if (req.user!.role === "teacher") {
-      const teacherId = await getTeacherId(req.user!);
-      query.teacherId = teacherId;
-    } else if (req.user!.role === "student") {
-      query.studentId = req.user!.id;
+    const { teacherId } = req.params;
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
     }
 
-    const alerts = await AlertModel.find(query).sort({ createdAt: -1 }).limit(50).lean();
+    let alerts = await AlertModel.find({ teacherId }).sort({ createdAt: -1 }).limit(50).lean();
+
+    // Sync actionable alerts from live teacher metrics if none exist yet
+    if (alerts.length === 0) {
+      const [feedbackList, openDoubts, highRisks] = await Promise.all([
+        storage.getFeedbackByTeacher(teacherId),
+        DoubtModel.find({ teacherId, status: "open" }).lean(),
+        StudentRiskModel.countDocuments({ teacherId, riskLevel: "high" }),
+      ]);
+
+      const toCreate: any[] = [];
+      const lowRatings = feedbackList.filter((f) => f.rating <= 2);
+      if (lowRatings.length > 0) {
+        toCreate.push({
+          teacherId,
+          type: "low_rating",
+          severity: "warning",
+          title: "Low Rating Feedback Detected",
+          message: `${lowRatings.length} feedback submission(s) rated 2 stars or lower require review.`,
+        });
+      }
+
+      const comments = feedbackList.map((f) => f.comment || "").filter((c) => c.trim());
+      if (comments.length > 0) {
+        const sentiment = intelligence.batchSentiment(comments);
+        if (sentiment.aggregate.negativePercent >= 35) {
+          toCreate.push({
+            teacherId,
+            type: "negative_spike",
+            severity: "critical",
+            title: "Negative Sentiment Spike",
+            message: `${sentiment.aggregate.negativePercent}% of recent feedback comments carry negative sentiment.`,
+          });
+        }
+      }
+
+      if (openDoubts.length >= 3) {
+        toCreate.push({
+          teacherId,
+          type: "topic_alert",
+          severity: "info",
+          title: "Unanswered Student Doubts",
+          message: `${openDoubts.length} student doubts are currently awaiting a response.`,
+        });
+      }
+
+      if (highRisks > 0) {
+        toCreate.push({
+          teacherId,
+          type: "risk_alert",
+          severity: "critical",
+          title: "At-Risk Students Flagged",
+          message: `${highRisks} student(s) in your risk roster are currently flagged as High Risk.`,
+        });
+      }
+
+      if (toCreate.length > 0) {
+        await AlertModel.insertMany(toCreate);
+        alerts = await AlertModel.find({ teacherId }).sort({ createdAt: -1 }).limit(50).lean();
+      }
+    }
+
     res.json(alerts.map((a: any) => ({ ...a, id: a._id })));
   } catch (error) {
     res.status(500).json({ error: "Failed to load alerts" });
   }
 });
 
-router.post("/intelligence/alerts/:alertId/resolve", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
+router.patch("/intelligence/alerts/:alertId/read", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
-    const alert = await AlertModel.findByIdAndUpdate(req.params.alertId, { isResolved: true, resolvedAt: new Date() }, { new: true });
-    if (!alert) return res.status(404).json({ error: "Alert not found" });
-    res.json(alert);
+    const existing = await AlertModel.findById(req.params.alertId).lean();
+    if (!existing) return res.status(404).json({ error: "Alert not found" });
+    if (!(await assertTeacherOwnershipOrAdmin(req, (existing as any).teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
+    const alert = await AlertModel.findByIdAndUpdate(
+      req.params.alertId,
+      { isRead: true, isResolved: true, resolvedAt: new Date() },
+      { new: true },
+    );
+    res.json({ ...alert!.toObject(), id: alert!._id });
   } catch (error) {
-    res.status(500).json({ error: "Failed to resolve alert" });
-  }
-});
-
-// AI Intelligence Dashboard API endpoints
-router.get("/intelligence/health", async (req, res) => {
-  res.json({ status: "healthy" });
-});
-
-router.get("/intelligence/sentiment/:teacherId", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    const { teacherId } = req.params;
-    const feedbackList = await storage.getFeedbackByTeacher(teacherId);
-    const comments = feedbackList.map(f => f.comment || "").filter(c => c.trim());
-    const results = intelligence.batchSentiment(comments);
-    res.json(results);
-  } catch (error: any) {
-    console.error("Get intelligence sentiment error:", error);
-    res.status(500).json({ error: error?.message || "Failed to load sentiment" });
-  }
-});
-
-router.get("/intelligence/topics/:teacherId", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    const { teacherId } = req.params;
-    const feedbackList = await storage.getFeedbackByTeacher(teacherId);
-    const comments = feedbackList.map(f => f.comment || "").filter(c => c.trim());
-    const results = intelligence.batchTopicExtraction(comments);
-    res.json(results);
-  } catch (error: any) {
-    console.error("Get intelligence topics error:", error);
-    res.status(500).json({ error: error?.message || "Failed to load topics" });
-  }
-});
-
-router.get("/intelligence/suggestions/:teacherId", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    const { teacherId } = req.params;
-    const teacher = await storage.getTeacher(teacherId);
-    const feedbackList = await storage.getFeedbackByTeacher(teacherId);
-    const comments = feedbackList.map(f => f.comment || "").filter(c => c.trim());
-    const results = intelligence.generateSuggestions(comments, teacher?.name || "Teacher", teacher?.subject || "General");
-    res.json(results);
-  } catch (error: any) {
-    console.error("Get intelligence suggestions error:", error);
-    res.status(500).json({ error: error?.message || "Failed to load suggestions" });
+    res.status(500).json({ error: "Failed to mark alert as read" });
   }
 });
 
@@ -1019,10 +891,7 @@ const SEARCH_STOPWORDS = new Set([
   "you", "your", "our", "his", "her", "him", "she", "they", "them"
 ]);
 
-/**
- * PDF / Document Text Parser Endpoint:
- * Extracts plain text from uploaded PDF files using 'pdf-parse' stream buffer.
- */
+// Parse text from uploaded PDF or text file
 router.post("/rag/documents/parse-file", authenticateToken, requireRole("teacher", "admin"), upload.single("file"), async (req: AuthRequest, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: "File is required" });
@@ -1059,13 +928,7 @@ router.post("/rag/documents/parse-file", authenticateToken, requireRole("teacher
   }
 });
 
-/**
- * Course Document Indexer Endpoint:
- * Implements a Sliding Window Document Chunking Algorithm:
- * - Window size: 500 characters
- * - Step overlap: 100 characters
- * Preserves semantic continuity across paragraph boundaries.
- */
+// Index course document with chunking
 router.post("/rag/documents", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const { title, subject, content } = req.body as { title?: string; subject?: string; content?: string };
@@ -1073,7 +936,7 @@ router.post("/rag/documents", authenticateToken, requireRole("teacher", "admin")
       return res.status(400).json({ error: "Title and content are required" });
     }
 
-    const teacherId = await getTeacherId(req.user!);
+    const teacherId = (await getTeacherId(req.user!)) || req.user!.id;
 
     // Sliding window text segmentation
     const chunkSize = 500;
@@ -1122,6 +985,15 @@ router.get("/rag/documents/:id", authenticateToken, async (req: AuthRequest, res
 
 router.delete("/rag/documents/:id", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
+    const doc = await CourseDocumentModel.findById(req.params.id).lean();
+    if (!doc) return res.status(404).json({ error: "Document not found" });
+    if (req.user!.role === "teacher") {
+      const myTeacherId = await getTeacherId(req.user!);
+      const isOwner = (doc as any).uploadedBy === req.user!.id || (myTeacherId && (doc as any).teacherId === myTeacherId);
+      if (!isOwner) {
+        return res.status(403).json({ error: "You can only delete documents you uploaded" });
+      }
+    }
     await CourseDocumentModel.findByIdAndDelete(req.params.id);
     res.json({ success: true });
   } catch (error) {
@@ -1129,13 +1001,7 @@ router.delete("/rag/documents/:id", authenticateToken, requireRole("teacher", "a
   }
 });
 
-/**
- * Course Document Vector Search & Context Retrieval:
- * 1. Tokenizes user query & removes common search stopwords.
- * 2. Iterates over indexed document chunks calculating Term Frequency relevance score.
- * 3. Applies positional weighting boost (+0.5) for heading matches.
- * 4. Ranks chunks by score descending and extracts top relevant context snippets.
- */
+// Search course materials and return relevant snippets
 router.post("/rag/chat", authenticateToken, async (req: AuthRequest, res) => {
   try {
     const { question, subject } = req.body as { question?: string; subject?: string };
@@ -1152,7 +1018,7 @@ router.post("/rag/chat", authenticateToken, async (req: AuthRequest, res) => {
     const scoredChunks: Array<{ chunk: string; score: number; docTitle: string; docSubject: string }> = [];
 
     for (const doc of allDocs) {
-      const chunks: string[] = JSON.parse((doc as any).chunks || "[]");
+      const chunks = safeJsonParse<string[]>((doc as any).chunks, []);
       for (let ci = 0; ci < chunks.length; ci++) {
         const chunk = chunks[ci];
         const chunkLower = chunk.toLowerCase();
@@ -1179,7 +1045,7 @@ router.post("/rag/chat", authenticateToken, async (req: AuthRequest, res) => {
       documentTitle: c.docTitle,
       subject: c.docSubject,
       chunk: c.chunk.substring(0, 250),
-      relevanceScore: Math.round((c.score / maxScore) * 100)
+      relevanceScore: Math.min(100, Math.round((c.score / maxScore) * 100))
     }));
 
     if (topChunks.length > 0) {
@@ -1210,67 +1076,11 @@ router.get("/rag/history", authenticateToken, async (req: AuthRequest, res) => {
     const parsed = chats.map((c: any) => ({
       ...c,
       id: c._id,
-      sources: JSON.parse(c.sources || "[]"),
+      sources: safeJsonParse<any[]>(c.sources, []),
     }));
     res.json(parsed);
   } catch (error) {
     res.status(500).json({ error: "Failed to get search history" });
-  }
-});
-
-// Local Import Routes
-
-router.post("/lms/csv/import-students", authenticateToken, requireRole("admin"), upload.single("file"), async (req: AuthRequest, res) => {
-  if (!req.file) return res.status(400).json({ error: "CSV file required" });
-
-  const results: any[] = [];
-  let imported = 0;
-  let skipped = 0;
-  const errors: string[] = [];
-
-  try {
-    const stream = Readable.from(req.file.buffer);
-    await new Promise<void>((resolve, reject) => {
-      stream
-        .pipe(csv())
-        .on("data", (row: any) => results.push(row))
-        .on("end", resolve)
-        .on("error", reject);
-    });
-
-    for (const row of results) {
-      const email = row.email || row.Email || row.EMAIL;
-      const name = row.name || row.Name || row.NAME || row.full_name || `${row.first_name || ""} ${row.last_name || ""}`.trim();
-      const department = row.department || row.Department || row.DEPARTMENT || "General";
-      const role = (row.role || row.Role || "student").toLowerCase();
-
-      if (!email || !name) {
-        errors.push(`Skipped row: missing email or name`);
-        skipped++;
-        continue;
-      }
-
-      const exists = await storage.getUserByEmail(email);
-      if (exists) {
-        skipped++;
-        continue;
-      }
-
-      await storage.createUser({
-        username: email.split("@")[0],
-        email,
-        password: "changeme123",
-        name,
-        role: role === "teacher" ? "teacher" : "student",
-        department,
-      });
-      imported++;
-    }
-
-    res.json({ imported, skipped, errors: errors.slice(0, 10), total: results.length });
-  } catch (error) {
-    console.error("CSV import error:", error);
-    res.status(500).json({ error: "Failed to parse CSV" });
   }
 });
 

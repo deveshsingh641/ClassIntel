@@ -1,18 +1,5 @@
-/**
- * ClassIntel Core Academic Intelligence Engine (CSE Final Year Project Module)
- * 
- * Algorithm Architectures Implemented in Pure TypeScript / Node.js:
- * 1. Lexicon-Based Sentiment Analysis Engine (VADER / Domain-Weighted Scoring)
- * 2. Multi-Cluster Topic Extraction Engine (Term Frequency & Keyword Matching)
- * 3. Multi-Factor At-Risk Student Heuristic Scoring Algorithm
- * 4. Rule & Pattern-Based Academic Action Item Recommendation Generator
- * 
- * Design Rationale:
- * Built purely in TypeScript to eliminate external API latency, eliminate subscription costs,
- * maintain zero-dependency offline execution, and ensure 100% data privacy for educational institutions.
- */
+// Academic feedback analysis and student performance heuristic engine
 
-// Text Preprocessing
 
 const STOPWORDS = new Set([
   "i", "me", "my", "myself", "we", "our", "ours", "ourselves", "you", "your",
@@ -435,185 +422,6 @@ export function batchTopicExtraction(texts: string[]): BatchTopicResult {
 }
 
 
-// Student Risk Prediction
-
-const HIGH_RISK_THRESHOLD = 40;
-const MEDIUM_RISK_THRESHOLD = 65;
-
-const RISK_WEIGHTS = {
-  attendance: 0.30,
-  marks: 0.35,
-  sentiment: 0.20,
-  engagement: 0.15,
-};
-
-export interface RiskResult {
-  riskLevel: "high" | "medium" | "low";
-  riskScore: number;
-  safetyScore: number;
-  riskColor: string;
-  components: {
-    attendance: { value: number; weight: number; contribution: number };
-    marks: { value: number; weight: number; contribution: number };
-    sentiment: { value: number; weight: number; contribution: number };
-    engagement: { value: number; weight: number; contribution: number };
-  };
-  factors: Array<{ factor: string; severity: string; value: string }>;
-  recommendations: string[];
-  studentName?: string;
-  studentId?: string;
-}
-
-export interface ClassRiskResult {
-  students: RiskResult[];
-  summary: {
-    total: number;
-    highRisk: number;
-    mediumRisk: number;
-    lowRisk: number;
-    highRiskPercent: number;
-    mediumRiskPercent: number;
-    lowRiskPercent: number;
-    avgRiskScore: number;
-  };
-}
-
-/**
- * Compute risk score for a single student using a weighted scoring model.
- * Higher riskScore = more at-risk. Higher safetyScore = safer.
- */
-export function computeRiskScore(
-  attendance: number,
-  marks: number,
-  sentimentPolarity: number = 0,
-  engagementScore: number = 50
-): RiskResult {
-  // Clamp inputs
-  attendance = Math.max(0, Math.min(100, attendance));
-  marks = Math.max(0, Math.min(100, marks));
-  sentimentPolarity = Math.max(-1, Math.min(1, sentimentPolarity));
-  engagementScore = Math.max(0, Math.min(100, engagementScore));
-
-  // Normalize sentiment from [-1, 1] to [0, 100]
-  const sentimentNormalized = (sentimentPolarity + 1) * 50;
-
-  // Weighted composite score (0-100, higher = safer)
-  let composite =
-    attendance * RISK_WEIGHTS.attendance +
-    marks * RISK_WEIGHTS.marks +
-    sentimentNormalized * RISK_WEIGHTS.sentiment +
-    engagementScore * RISK_WEIGHTS.engagement;
-  composite = Math.max(0, Math.min(100, composite));
-
-  // Determine risk level
-  let riskLevel: RiskResult["riskLevel"];
-  let riskColor: string;
-  if (composite < HIGH_RISK_THRESHOLD) {
-    riskLevel = "high";
-    riskColor = "#ef4444";
-  } else if (composite < MEDIUM_RISK_THRESHOLD) {
-    riskLevel = "medium";
-    riskColor = "#f59e0b";
-  } else {
-    riskLevel = "low";
-    riskColor = "#22c55e";
-  }
-
-  // Generate risk factors
-  const factors: RiskResult["factors"] = [];
-  if (attendance < 60) {
-    factors.push({ factor: "Low attendance", severity: "high", value: `${attendance.toFixed(0)}%` });
-  } else if (attendance < 75) {
-    factors.push({ factor: "Below-average attendance", severity: "medium", value: `${attendance.toFixed(0)}%` });
-  }
-  if (marks < 40) {
-    factors.push({ factor: "Failing marks", severity: "high", value: `${marks.toFixed(0)}%` });
-  } else if (marks < 60) {
-    factors.push({ factor: "Below-average marks", severity: "medium", value: `${marks.toFixed(0)}%` });
-  }
-  if (sentimentPolarity < -0.3) {
-    factors.push({ factor: "Negative feedback sentiment", severity: "medium", value: sentimentPolarity.toFixed(2) });
-  }
-  if (engagementScore < 30) {
-    factors.push({ factor: "Low engagement", severity: "medium", value: `${engagementScore.toFixed(0)}/100` });
-  }
-
-  // Generate recommendations
-  const recommendations: string[] = [];
-  if (attendance < 75) recommendations.push("Schedule a meeting to discuss attendance improvement");
-  if (marks < 60) recommendations.push("Provide additional study resources and tutoring");
-  if (sentimentPolarity < -0.2) recommendations.push("Address student concerns from negative feedback");
-  if (engagementScore < 40) recommendations.push("Encourage participation through interactive activities");
-  if (recommendations.length === 0) recommendations.push("Continue monitoring — student is performing well");
-
-  return {
-    riskLevel,
-    riskScore: parseFloat((100 - composite).toFixed(1)),
-    safetyScore: parseFloat(composite.toFixed(1)),
-    riskColor,
-    components: {
-      attendance: { value: parseFloat(attendance.toFixed(1)), weight: RISK_WEIGHTS.attendance, contribution: parseFloat((attendance * RISK_WEIGHTS.attendance).toFixed(1)) },
-      marks: { value: parseFloat(marks.toFixed(1)), weight: RISK_WEIGHTS.marks, contribution: parseFloat((marks * RISK_WEIGHTS.marks).toFixed(1)) },
-      sentiment: { value: parseFloat(sentimentNormalized.toFixed(1)), weight: RISK_WEIGHTS.sentiment, contribution: parseFloat((sentimentNormalized * RISK_WEIGHTS.sentiment).toFixed(1)) },
-      engagement: { value: parseFloat(engagementScore.toFixed(1)), weight: RISK_WEIGHTS.engagement, contribution: parseFloat((engagementScore * RISK_WEIGHTS.engagement).toFixed(1)) },
-    },
-    factors,
-    recommendations,
-  };
-}
-
-/**
- * Predict risk for an entire class of students.
- */
-export function predictClassRisk(
-  students: Array<{ name?: string; studentId?: string; id?: string; attendance?: number; marks?: number; feedback?: string; engagementScore?: number }>
-): ClassRiskResult {
-  let highRisk = 0, mediumRisk = 0, lowRisk = 0;
-
-  const results: RiskResult[] = students.map(student => {
-    const name = student.name || "Unknown";
-    const attendance = Number(student.attendance) || 75;
-    const marks = Number(student.marks) || 50;
-    const feedback = student.feedback || "";
-    const engagement = Number(student.engagementScore) || 50;
-
-    // Analyze sentiment if feedback is provided
-    let sentimentPolarity = 0;
-    if (feedback.trim()) {
-      sentimentPolarity = analyzeSentiment(feedback).polarity;
-    }
-
-    const risk = computeRiskScore(attendance, marks, sentimentPolarity, engagement);
-    risk.studentName = name;
-    risk.studentId = student.studentId || student.id || "";
-
-    if (risk.riskLevel === "high") highRisk++;
-    else if (risk.riskLevel === "medium") mediumRisk++;
-    else lowRisk++;
-
-    return risk;
-  });
-
-  // Sort by risk score descending (highest risk first)
-  results.sort((a, b) => b.riskScore - a.riskScore);
-
-  const total = results.length;
-  return {
-    students: results,
-    summary: {
-      total,
-      highRisk,
-      mediumRisk,
-      lowRisk,
-      highRiskPercent: total ? parseFloat((highRisk / total * 100).toFixed(1)) : 0,
-      mediumRiskPercent: total ? parseFloat((mediumRisk / total * 100).toFixed(1)) : 0,
-      lowRiskPercent: total ? parseFloat((lowRisk / total * 100).toFixed(1)) : 0,
-      avgRiskScore: total ? parseFloat((results.reduce((sum, r) => sum + r.riskScore, 0) / total).toFixed(1)) : 0,
-    },
-  };
-}
-
-
 // Suggestion Generation
 
 /** Suggestion templates mapped to detected topics */
@@ -781,37 +589,6 @@ export function generateSuggestions(
     summary: summaryParts.join(" "),
     teacherName,
     subject,
-  };
-}
-
-
-// Combined Analysis
-
-export interface FullAnalysisResult {
-  sentiment: string;
-  confidence: number;
-  scores: { positive: number; negative: number; neutral: number };
-  polarity: number;
-  topics: string[];
-  topicDetails: TopicMatch[];
-  keywords: SentimentResult["keywords"];
-}
-
-/**
- * Full analysis combining sentiment and topic extraction on a single feedback.
- */
-export function fullAnalysis(feedback: string): FullAnalysisResult {
-  const sentiment = analyzeSentiment(feedback);
-  const topics = extractTopics(feedback);
-
-  return {
-    sentiment: sentiment.sentiment,
-    confidence: sentiment.confidence,
-    scores: sentiment.scores,
-    polarity: sentiment.polarity,
-    topics: topics.topics.map(t => t.topic),
-    topicDetails: topics.topics,
-    keywords: sentiment.keywords,
   };
 }
 
@@ -1145,20 +922,24 @@ export function generateQuizFromText(title: string, content: string) {
   const sentences = content.split(/[.!?]+/).map(s => s.trim()).filter(s => s.length > 30 && s.length < 120);
   if (sentences.length > 0) {
     const chosenSentence = sentences[Math.floor(Math.random() * sentences.length)];
-    const words = chosenSentence.split(/\s+/).filter(w => w.length > 6);
+    const words = chosenSentence
+      .split(/\s+/)
+      .map(w => w.replace(/[^\w]/g, ""))
+      .filter(w => w.length > 5);
     if (words.length > 0) {
-      const keyword = words[Math.floor(Math.random() * words.length)].replace(/[^\w]/g, "");
-      const blankedSentence = chosenSentence.replace(new RegExp(`\\b${keyword}\\b`, "i"), "_______");
+      const keyword = words[Math.floor(Math.random() * words.length)];
+      const escapedKw = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const blankedSentence = chosenSentence.replace(new RegExp(`\\b${escapedKw}\\b`, "i"), "_______");
       
       const dynamicQuestion = {
         question: `Fill in the blank from the reading: "${blankedSentence}"`,
         options: [
+          "an unrelated term",
           keyword,
-          "an alternative term",
-          "a non-matching keyword",
+          "a secondary concept",
           "none of the choices"
         ],
-        correctAnswer: 0,
+        correctAnswer: 1,
         points: 10
       };
       return [dynamicQuestion, ...genericQuestions];

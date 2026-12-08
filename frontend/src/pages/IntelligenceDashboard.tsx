@@ -1,10 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { SentimentPieChart } from "@/components/SentimentPieChart";
 import { TopicFrequencyChart } from "@/components/TopicFrequencyChart";
 import { StudentRiskTable } from "@/components/StudentRiskTable";
@@ -22,13 +29,36 @@ import {
 
 export default function IntelligenceDashboard() {
   const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const [selectedAdminTeacherId, setSelectedAdminTeacherId] = useState<string>("");
 
-  // Resolve the teacher profile via the backend (uses same chain as feedback/received)
-  const { data: teacher, isLoading: teacherLoading } = useQuery<any>({
+  // For teachers, resolve their own profile
+  const { data: myTeacher, isLoading: myTeacherLoading } = useQuery<any>({
     queryKey: ["/api/teachers/me"],
+    enabled: user?.role === "teacher",
     retry: false,
   });
-  const teacherId = teacher?.id ?? teacher?._id;
+
+  // For admins, load all teachers so they can inspect any teacher's intelligence dashboard
+  const { data: allTeachers = [], isLoading: teachersLoading } = useQuery<any[]>({
+    queryKey: ["/api/teachers"],
+    enabled: isAdmin,
+  });
+
+  useEffect(() => {
+    if (isAdmin && allTeachers.length > 0 && !selectedAdminTeacherId) {
+      const firstId = allTeachers[0]?.id ?? allTeachers[0]?._id ?? "";
+      if (firstId) setSelectedAdminTeacherId(firstId);
+    }
+  }, [isAdmin, allTeachers, selectedAdminTeacherId]);
+
+  const activeTeacher = isAdmin
+    ? allTeachers.find((t: any) => (t.id ?? t._id) === selectedAdminTeacherId)
+    : myTeacher;
+
+  const teacherId = isAdmin
+    ? selectedAdminTeacherId
+    : (myTeacher?.id ?? myTeacher?._id);
 
   // AI Service health
   const { data: health } = useQuery<any>({
@@ -56,7 +86,7 @@ export default function IntelligenceDashboard() {
 
   const aiServiceOnline = health?.status === "healthy";
 
-  if (teacherLoading) {
+  if ((user?.role === "teacher" && myTeacherLoading) || (isAdmin && teachersLoading)) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="text-center py-16 space-y-4">
@@ -75,7 +105,9 @@ export default function IntelligenceDashboard() {
           <Brain className="h-16 w-16 mx-auto mb-4 text-muted-foreground/30" />
           <h2 className="text-2xl font-bold mb-2">ClassIntel AI Dashboard</h2>
           <p className="text-muted-foreground">
-            No teacher profile linked to your account. Please contact admin.
+            {isAdmin
+              ? "No faculty profiles exist yet. Add a teacher first to view intelligence metrics."
+              : "No teacher profile linked to your account. Please contact admin."}
           </p>
         </div>
       </div>
@@ -92,10 +124,27 @@ export default function IntelligenceDashboard() {
             <span className="bg-gradient-to-r from-emerald-500 to-blue-500 bg-clip-text text-transparent">ClassIntel AI</span>
           </h1>
           <p className="text-muted-foreground mt-1">
-            AI-powered intelligence dashboard — {teacher?.name} • {teacher?.subject}
+            AI-powered intelligence dashboard — {activeTeacher?.name} • {activeTeacher?.subject}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {isAdmin && allTeachers.length > 0 && (
+            <Select value={selectedAdminTeacherId} onValueChange={setSelectedAdminTeacherId}>
+              <SelectTrigger className="w-[220px] h-9">
+                <SelectValue placeholder="Select teacher..." />
+              </SelectTrigger>
+              <SelectContent>
+                {allTeachers.map((t: any) => {
+                  const tid = t.id ?? t._id;
+                  return (
+                    <SelectItem key={tid} value={tid}>
+                      {t.name} ({t.subject})
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          )}
           <Badge variant={aiServiceOnline ? "default" : "destructive"} className="gap-1.5">
             <Zap className="h-3 w-3" />
             AI Engine: {aiServiceOnline ? "Online" : "Offline"}

@@ -49,11 +49,20 @@ const SAMPLE_FEEDBACK = [
   { rating: 5, comment: "Excellent teaching methodology and very engaging lectures.", subject: "Web Technology" },
   { rating: 4, comment: "Good explanations but could use more practical examples.", subject: "DBMS" },
   { rating: 5, comment: "Best professor! Makes complex topics very easy to understand.", subject: "Data Science & Analytics" },
-  { rating: 3, comment: "Decent teaching but needs to slow down a bit.", subject: "DSA" },
-  { rating: 4, comment: "Very knowledgeable and helpful during office hours.", subject: "DAA" },
-  { rating: 5, comment: "Inspiring teacher, makes you love the subject.", subject: "FSD" },
+  { rating: 4, comment: "Clear walkthroughs of object-oriented patterns and diagrams.", subject: "OOSD" },
+  { rating: 4, comment: "Very knowledgeable and helpful during doubt sessions.", subject: "DAA" },
   { rating: 4, comment: "Well-structured course with good assignments.", subject: "COA" },
-  { rating: 5, comment: "Explains concepts with real-world examples, highly recommended!", subject: "OOPs with Java" },
+  { rating: 5, comment: "Inspiring teacher, makes full-stack concepts click easily.", subject: "FSD" },
+  { rating: 3, comment: "Decent teaching on trees and graphs, could slow down slightly.", subject: "DSA" },
+  { rating: 5, comment: "Explains Java concepts with real-world examples, highly recommended!", subject: "OOPs with Java" },
+  { rating: 5, comment: "Great interactive labs on neural networks and search algorithms.", subject: "Artificial Intelligence" },
+  { rating: 4, comment: "Solid AWS and container demos, very practical coverage.", subject: "Cloud Computing" },
+  { rating: 4, comment: "Thorough security case studies and clear network threat breakdowns.", subject: "Cyber Security" },
+  { rating: 5, comment: "Clear SDLC case studies and well-paced project guidance.", subject: "Software Engineering" },
+  { rating: 4, comment: "Strong TCP/IP and routing protocol explanations.", subject: "Computer Networks" },
+  { rating: 5, comment: "Makes concurrency and scheduling easy to visualize.", subject: "Operating Systems" },
+  { rating: 4, comment: "Step-by-step logic circuit derivations are super helpful.", subject: "Digital Electronics" },
+  { rating: 4, comment: "Great clarity on Fourier transforms and filter design.", subject: "Signal Processing" },
 ];
 
 async function seed() {
@@ -136,8 +145,8 @@ async function seed() {
       }
     }
 
-    // Demo teacher accounts (login-capable)
-    for (const t of INITIAL_TEACHERS.slice(0, 3)) {
+    // Demo teacher accounts (login-capable for all seeded faculty)
+    for (const t of INITIAL_TEACHERS) {
       const email = t.name.toLowerCase().replace(/\s+/g, ".") + "@college.edu";
       const exists = await storage.getUserByEmail(email);
       if (!exists) {
@@ -171,20 +180,22 @@ async function seed() {
       const activeStudents = students.filter(Boolean);
 
       if (activeStudents.length > 0) {
-        for (let i = 0; i < Math.min(SAMPLE_FEEDBACK.length, teachers.length); i++) {
+        const teacherBySubject = new Map(teachers.map((t) => [t.subject, t]));
+        for (let i = 0; i < SAMPLE_FEEDBACK.length; i++) {
           const fb = SAMPLE_FEEDBACK[i];
-          const teacher = teachers[i % teachers.length];
+          const teacher = teacherBySubject.get(fb.subject) || teachers[i % teachers.length];
           const student = activeStudents[i % activeStudents.length]!;
+          const isAnonymous = i % 3 === 0;
 
           try {
             await storage.createFeedback({
               teacherId: teacher.id,
               studentId: student.id,
-              studentName: student.name,
+              studentName: isAnonymous ? "Anonymous Student" : student.name,
               rating: fb.rating,
               comment: fb.comment,
-              subject: fb.subject,
-              isAnonymous: Math.random() > 0.5,
+              subject: teacher.subject,
+              isAnonymous,
             });
           } catch {
             // Duplicate feedback (unique index) — skip silently

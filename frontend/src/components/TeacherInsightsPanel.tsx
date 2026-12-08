@@ -49,21 +49,21 @@ export function TeacherInsightsPanel({
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div className="rounded-lg border border-primary/30 bg-black/20 px-3 py-2 flex items-center gap-2">
+          <div className="rounded-lg border border-primary/25 bg-muted/60 dark:bg-black/25 px-3 py-2 flex items-center gap-2">
             <Star className="h-4 w-4 text-yellow-400" />
             <div>
               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Average Rating</p>
               <p className="font-semibold text-sm">{averageRating.toFixed(1)} / 5</p>
             </div>
           </div>
-          <div className="rounded-lg border border-primary/30 bg-black/20 px-3 py-2 flex items-center gap-2">
+          <div className="rounded-lg border border-primary/25 bg-muted/60 dark:bg-black/25 px-3 py-2 flex items-center gap-2">
             <TrendingUp className="h-4 w-4 text-emerald-400" />
             <div>
               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">High Ratings (4★+)</p>
               <p className="font-semibold text-sm">{highRatingPercent}% of feedback</p>
             </div>
           </div>
-          <div className="rounded-lg border border-primary/30 bg-black/20 px-3 py-2 flex items-center gap-2">
+          <div className="rounded-lg border border-primary/25 bg-muted/60 dark:bg-black/25 px-3 py-2 flex items-center gap-2">
             <Users className="h-4 w-4 text-sky-400" />
             <div>
               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Unique Students</p>

@@ -33,6 +33,7 @@ export function RatingChart({ data, title = "Rating Distribution" }: RatingChart
     ...item,
     name: `${item.rating} Star${item.rating > 1 ? "s" : ""}`,
   }));
+  const hasAny = formattedData.some((d) => d.count > 0);
 
   return (
     <Card data-testid="chart-rating-distribution">
@@ -40,39 +41,46 @@ export function RatingChart({ data, title = "Rating Distribution" }: RatingChart
         <CardTitle className="text-lg font-medium">{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="h-64">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={formattedData}
-              layout="vertical"
-              margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" horizontal={false} className="stroke-border" />
-              <XAxis type="number" className="text-xs" />
-              <YAxis
-                dataKey="name"
-                type="category"
-                width={60}
-                className="text-xs"
-                tick={{ fill: "hsl(var(--muted-foreground))" }}
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "hsl(var(--card))",
-                  border: "1px solid hsl(var(--border))",
-                  borderRadius: "8px",
-                }}
-                labelStyle={{ color: "hsl(var(--foreground))" }}
-                cursor={{ fill: "hsl(var(--muted))", opacity: 0.3 }}
-              />
-              <Bar dataKey="count" radius={[0, 4, 4, 0]}>
-                {formattedData.map((_, index) => (
-                  <Cell key={`cell-${index}`} fill={COLORS[index]} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        {!hasAny ? (
+          <div className="h-64 flex items-center justify-center text-sm text-muted-foreground">
+            No ratings submitted yet
+          </div>
+        ) : (
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={formattedData}
+                layout="vertical"
+                margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} className="stroke-border" />
+                <XAxis type="number" allowDecimals={false} className="text-xs" tick={{ fill: "hsl(var(--muted-foreground))" }} />
+                <YAxis
+                  dataKey="name"
+                  type="category"
+                  width={60}
+                  className="text-xs"
+                  tick={{ fill: "hsl(var(--muted-foreground))" }}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "hsl(var(--popover))",
+                    border: "1px solid hsl(var(--border))",
+                    color: "hsl(var(--popover-foreground))",
+                    borderRadius: "8px",
+                  }}
+                  labelStyle={{ color: "hsl(var(--foreground))" }}
+                  cursor={{ fill: "hsl(var(--muted))", opacity: 0.3 }}
+                />
+                <Bar dataKey="count" radius={[0, 4, 4, 0]}>
+                  {formattedData.map((_, index) => (
+                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

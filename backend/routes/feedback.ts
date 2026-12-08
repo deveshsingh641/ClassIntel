@@ -1,8 +1,10 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import crypto from "crypto";
 import { storage } from "../storage";
 import {
   FeedbackModel,
+  ReplyModel,
   insertFeedbackSchema,
   insertReplySchema
 } from "@shared/schema";
@@ -13,7 +15,8 @@ import {
   ABUSIVE_WORDS,
   escapeRegex,
   parsePositiveInt,
-  upload
+  getTeacherId,
+  qrFeedbackRateLimiter,
 } from "./common";
 
 const router = Router();
@@ -22,7 +25,7 @@ router.get("/feedback/teacher/:teacherId/summary", async (req, res) => {
   try {
     const { teacherId } = req.params;
 
-    const [total, avgAgg, distAgg, commentAgg] = await Promise.all([
+    const [total, avgAgg, distAgg, commentAgg, unreadCount, resolvedCount, teacherRepliedAgg] = await Promise.all([
       FeedbackModel.countDocuments({ teacherId }),
       FeedbackModel.aggregate([
         { $match: { teacherId } },
@@ -57,6 +60,17 @@ router.get("/feedback/teacher/:teacherId/summary", async (req, res) => {
         { $group: { _id: null, avgCommentLength: { $avg: "$len" } } },
         { $project: { _id: 0, avgCommentLength: { $ifNull: ["$avgCommentLength", 0] } } },
       ]),
+      FeedbackModel.countDocuments({ teacherId, readAt: { $exists: false } }),
+      FeedbackModel.countDocuments({ teacherId, resolvedAt: { $exists: true, $ne: null } }),
+      FeedbackModel.find({ teacherId }).select("_id readAt resolvedAt").lean().then(async (fbs: any[]) => {
+        if (fbs.length === 0) return 0;
+        const fbIds = fbs.map((f) => f._id.toString());
+        const repliedIds = new Set(
+          (await ReplyModel.distinct("feedbackId", { feedbackId: { $in: fbIds }, userRole: { $in: ["teacher", "admin"] } }))
+            .map((id: any) => id?.toString?.() ?? String(id)),
+        );
+        return fbs.filter((f) => f.readAt || f.resolvedAt || repliedIds.has(f._id.toString())).length;
+      }),
     ]);
 
     const avgRow = (avgAgg?.[0] || {}) as {
@@ -91,11 +105,17 @@ router.get("/feedback/teacher/:teacherId/summary", async (req, res) => {
         : 0;
     const ratingTrend = recentRows.length > 0 && olderRows.length > 0 ? recentAvg - olderAvg : 0;
 
+    const responseRate = total > 0 ? Math.min(100, Math.round((teacherRepliedAgg / total) * 100)) : 0;
+
     res.json({
       total,
       averageRating: Number(avgRow.averageRating ?? 0),
       positiveCount: Number(avgRow.positiveCount ?? 0),
       uniqueStudents: Number(avgRow.uniqueStudents ?? 0),
+      unreadCount,
+      resolvedCount,
+      respondedCount: teacherRepliedAgg,
+      responseRate,
       avgCommentLength,
       ratingDistribution,
       ratingTrend,
@@ -119,7 +139,10 @@ router.get("/feedback/teacher/:teacherId/paged", async (req, res) => {
 
     const query: any = { teacherId };
     if (Number.isFinite(minRating) || Number.isFinite(maxRating)) {
-       query.rating = { $gte: minRating || 0, $lte: maxRating || 5 };
+       query.rating = {
+         $gte: Number.isFinite(minRating) ? minRating : 0,
+         $lte: Number.isFinite(maxRating) ? maxRating : 5,
+       };
     }
     if (subject && subject !== "all") {
       query.subject = subject;
@@ -147,8 +170,11 @@ router.get("/feedback/teacher/:teacherId/paged", async (req, res) => {
       const commentLen = (item.comment || "").length;
       const qualityScore = Math.min(5, Math.max(1, Math.round((commentLen / 50) + item.rating / 2)));
       const hasComment = commentLen > 0;
+      const isAnon = !!item.isAnonymous;
       return {
         ...item,
+        studentId: isAnon ? undefined : item.studentId,
+        studentName: isAnon ? "Anonymous Student" : item.studentName,
         id: (item.id ?? item._id)?.toString?.() ?? item._id ?? item.id,
         qualityScore,
         commentLength: commentLen,
@@ -208,8 +234,18 @@ router.get("/feedback/my", authenticateToken, requireRole("student"), async (req
 router.post("/feedback/:feedbackId/read", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const { feedbackId } = req.params;
+    const existing = await storage.getFeedbackById(feedbackId);
+    if (!existing) {
+      return res.status(404).json({ error: "Feedback not found" });
+    }
+    if (req.user!.role === "teacher") {
+      const myTeacherId = await getTeacherId(req.user!);
+      if (!myTeacherId || existing.teacherId !== myTeacherId) {
+        return res.status(403).json({ error: "You can only mark your own feedback as read" });
+      }
+    }
     const updated = await storage.markFeedbackRead(feedbackId);
-    res.json({ feedback: updated || null });
+    res.json({ feedback: updated || existing });
   } catch (error) {
     console.error("Mark feedback read error:", error);
     res.status(500).json({ error: "Failed to mark feedback as read" });
@@ -219,14 +255,21 @@ router.post("/feedback/:feedbackId/read", authenticateToken, requireRole("teache
 router.post("/feedback/:feedbackId/flag", authenticateToken, async (req: AuthRequest, res) => {
   try {
     const { feedbackId } = req.params;
+    const existing = await storage.getFeedbackById(feedbackId);
+    if (!existing) {
+      return res.status(404).json({ error: "Feedback not found" });
+    }
     const { reason } = (req.body || {}) as { reason?: string };
     await storage.createFeedbackFlag({
       feedbackId,
       userId: req.user!.id,
-      reason: typeof reason === "string" ? reason.slice(0, 500) : null,
+      reason: typeof reason === "string" ? reason.trim().slice(0, 500) : null,
     });
     res.json({ ok: true });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 11000) {
+      return res.status(400).json({ error: "You have already flagged this feedback" });
+    }
     console.error("Flag feedback error:", error);
     res.status(500).json({ error: "Failed to flag feedback" });
   }
@@ -272,57 +315,14 @@ router.post("/feedback/:feedbackId/resolve", authenticateToken, requireRole("stu
   }
 });
 
-router.get("/feedback/reminder-status", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
-  try {
-    const feedbackList = await storage.getFeedbackByStudent(req.user!.id);
-
-    if (feedbackList.length === 0) {
-      return res.json({
-        needsReminder: true,
-        lastFeedbackDate: null,
-        daysSinceLastFeedback: null,
-      });
-    }
-
-    const last = feedbackList[0];
-    const lastDate = new Date(last.createdAt!);
-    const now = new Date();
-    const diffMs = now.getTime() - lastDate.getTime();
-    const daysSince = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-    const THRESHOLD_DAYS = 7;
-
-    res.json({
-      needsReminder: daysSince >= THRESHOLD_DAYS,
-      lastFeedbackDate: lastDate.toISOString(),
-      daysSinceLastFeedback: daysSince,
-    });
-  } catch (error) {
-    console.error("Get feedback reminder status error:", error);
-    res.status(500).json({ error: "Failed to get feedback reminder status" });
-  }
-});
-
-router.get("/feedback/transcribe-enabled", (_req, res) => {
-  const enabled = !!process.env.OPENAI_API_KEY;
-  res.json({ enabled });
-});
-
-interface UploadedAudioFile {
-  buffer: Buffer;
-  mimetype?: string;
-}
-
-router.post("/feedback/transcribe", authenticateToken, requireRole("student"), upload.single("audio"), async (req: AuthRequest, res) => {
-  return res.status(400).json({ error: "Voice feedback transcription is disabled in pure offline mode." });
-});
-
 router.post("/feedback", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
   try {
+    const rawComment = req.body?.comment;
+    const rawDoubt = req.body?.doubt;
     const body = {
       ...req.body,
-      comment: req.body.comment && req.body.comment.trim() ? req.body.comment.trim() : undefined,
-      doubt: req.body.doubt && req.body.doubt.trim() ? req.body.doubt.trim() : undefined,
+      comment: typeof rawComment === "string" && rawComment.trim() ? rawComment.trim() : undefined,
+      doubt: typeof rawDoubt === "string" && rawDoubt.trim() ? rawDoubt.trim() : undefined,
     };
     
     if (process.env.NODE_ENV !== "production") {
@@ -387,13 +387,13 @@ router.post("/feedback", authenticateToken, requireRole("student"), async (req: 
   }
 });
 
-router.post("/qr-feedback/:teacherId", async (req: Request, res: Response) => {
+router.post("/qr-feedback/:teacherId", qrFeedbackRateLimiter, async (req: Request, res: Response) => {
   try {
     const { teacherId } = req.params;
     const { rating, comment } = req.body as { rating?: number; comment?: string };
 
-    if (typeof rating !== "number" || rating < 1 || rating > 5) {
-      return res.status(400).json({ error: "Rating must be a number between 1 and 5" });
+    if (typeof rating !== "number" || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+      return res.status(400).json({ error: "Rating must be a whole number between 1 and 5" });
     }
 
     const safeComment = typeof comment === "string" && comment.trim() ? comment.trim() : undefined;
@@ -411,30 +411,19 @@ router.post("/qr-feedback/:teacherId", async (req: Request, res: Response) => {
       return res.status(404).json({ error: "Teacher not found" });
     }
 
-    const qrEmail = "qr-feedback@internal.local";
-    let qrUser = await storage.getUserByEmail(qrEmail);
-    if (!qrUser) {
-      qrUser = await storage.createUser({
-        name: "QR Feedback Student",
-        email: qrEmail,
-        password: "qr-feedback-temp-password",
-        username: qrEmail.split("@")[0],
-        role: "student",
-        department: "QR",
-      });
-    }
-
     const feedbackData: Parameters<typeof storage.createFeedback>[0] = {
       teacherId,
-      studentId: qrUser.id,
+      studentId: `qr:${crypto.randomUUID()}`,
       studentName: "QR Student",
+      isAnonymous: true,
+      isQrFeedback: true,
       rating,
       comment: safeComment,
       subject: teacher.subject,
     };
 
     const newFeedback = await storage.createFeedback(feedbackData);
-    res.status(201).json(newFeedback);
+    res.status(201).json({ ...newFeedback, studentId: undefined });
   } catch (error) {
     console.error("QR feedback error:", error);
     res.status(500).json({ error: "Failed to submit QR feedback" });
@@ -497,8 +486,11 @@ router.get("/feedback/received", authenticateToken, requireRole("teacher"), asyn
       const commentLen = (item.comment || "").length;
       const qualityScore = Math.min(5, Math.max(1, Math.round((commentLen / 50) + item.rating / 2)));
       const hasComment = commentLen > 0;
+      const isAnon = !!item.isAnonymous;
       return {
         ...item,
+        studentId: isAnon ? undefined : item.studentId,
+        studentName: isAnon ? "Anonymous Student" : item.studentName,
         id: (item as any)._id?.toString() || (item as any).id,
         qualityScore,
         commentLength: commentLen,
@@ -514,7 +506,7 @@ router.get("/feedback/received", authenticateToken, requireRole("teacher"), asyn
 });
 
 // Reply Routes
-router.get("/feedback/:feedbackId/replies", async (req, res) => {
+router.get("/feedback/:feedbackId/replies", authenticateToken, async (req: AuthRequest, res) => {
   try {
     const replies = await storage.getRepliesByFeedback(req.params.feedbackId);
     res.json(replies);
@@ -526,6 +518,20 @@ router.get("/feedback/:feedbackId/replies", async (req, res) => {
 
 router.post("/feedback/:feedbackId/replies", authenticateToken, async (req: AuthRequest, res) => {
   try {
+    const fb = await storage.getFeedbackById(req.params.feedbackId);
+    if (!fb) {
+      return res.status(404).json({ error: "Feedback not found" });
+    }
+    if (req.user!.role === "student" && fb.studentId !== req.user!.id) {
+      return res.status(403).json({ error: "You can only reply to your own feedback" });
+    }
+    if (req.user!.role === "teacher") {
+      const myTeacherId = await getTeacherId(req.user!);
+      if (!myTeacherId || fb.teacherId !== myTeacherId) {
+        return res.status(403).json({ error: "You can only reply to feedback addressed to you" });
+      }
+    }
+
     const data = insertReplySchema.parse({
       ...req.body,
       feedbackId: req.params.feedbackId,
@@ -547,7 +553,14 @@ router.post("/feedback/:feedbackId/replies", authenticateToken, async (req: Auth
 
 router.delete("/replies/:replyId", authenticateToken, async (req: AuthRequest, res) => {
   try {
-    await storage.deleteReply(req.params.replyId, req.user!.id);
+    const deleted = await storage.deleteReply(
+      req.params.replyId,
+      req.user!.id,
+      req.user!.role === "admin",
+    );
+    if (!deleted) {
+      return res.status(404).json({ error: "Reply not found or not authorized" });
+    }
     res.json({ message: "Reply deleted successfully" });
   } catch (error) {
     console.error("Delete reply error:", error);
@@ -569,6 +582,10 @@ router.get("/favorites/my", authenticateToken, requireRole("student"), async (re
 router.post("/favorites/:teacherId", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
   try {
     const { teacherId } = req.params;
+    const teacher = await storage.getTeacher(teacherId);
+    if (!teacher) {
+      return res.status(404).json({ error: "Teacher not found" });
+    }
     const favorite = await storage.addFavorite(req.user!.id, teacherId);
     res.status(201).json(favorite);
   } catch (error) {
@@ -585,25 +602,6 @@ router.delete("/favorites/:teacherId", authenticateToken, requireRole("student")
   } catch (error) {
     console.error("Remove favorite error:", error);
     res.status(500).json({ error: "Failed to remove favorite" });
-  }
-});
-
-// Admin-only: reassign a feedback to a different teacher
-router.post("/admin/feedback/:feedbackId/reassign", authenticateToken, requireRole("admin"), async (req: AuthRequest, res) => {
-  try {
-    const { feedbackId } = req.params;
-    const { teacherId } = req.body as { teacherId?: string };
-    if (!teacherId || !teacherId.trim()) {
-      return res.status(400).json({ error: "teacherId is required" });
-    }
-    const updated = await storage.updateFeedbackTeacher(feedbackId, teacherId.trim());
-    if (!updated) {
-      return res.status(404).json({ error: "Feedback not found" });
-    }
-    res.json({ ok: true, feedback: updated });
-  } catch (error) {
-    console.error("Reassign feedback error:", error);
-    res.status(500).json({ error: "Failed to reassign feedback" });
   }
 });
 

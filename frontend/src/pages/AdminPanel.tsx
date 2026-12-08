@@ -1,9 +1,17 @@
 import { useState, useMemo, useEffect } from "react";
+import { Link } from "wouter";
 import { StatCard } from "@/components/StatCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { Users, MessageSquare, Star, Plus, GraduationCap, AlertTriangle, ShieldAlert, Check, X, Settings, BarChart3, FileSpreadsheet, Brain, Zap, Activity, Lightbulb, Shield } from "lucide-react";
+import { Users, MessageSquare, Star, Plus, GraduationCap, AlertTriangle, ShieldAlert, Check, Trash2, Settings, BarChart3, Brain, Zap, Activity, Lightbulb, Shield } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Teacher } from "@shared/schema";
@@ -93,7 +101,38 @@ export default function AdminPanel() {
   const flaggedFeedbackQuery = useQuery<FlaggedFeedback[]>({
     queryKey: ["/api/admin/feedback/flagged"],
   });
-  const flaggedFeedback = Array.isArray(flaggedFeedbackQuery.data) ? flaggedFeedbackQuery.data : [];
+  const flaggedFeedback = (Array.isArray(flaggedFeedbackQuery.data) ? flaggedFeedbackQuery.data : []).filter(
+    (f) => f.status !== "dismissed" && f.status !== "resolved"
+  );
+
+  const dismissFlagMutation = useMutation({
+    mutationFn: async (flagId: string) => {
+      const res = await apiRequest("POST", `/api/feedback/flags/${flagId}/status`, { status: "dismissed" });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/feedback/flagged"] });
+      toast({ title: "Flag dismissed", description: "Feedback kept active." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Failed to dismiss flag", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteFlaggedFeedbackMutation = useMutation({
+    mutationFn: async ({ feedbackId, flagId }: { feedbackId: string; flagId: string }) => {
+      await apiRequest("DELETE", `/api/admin/feedback/${feedbackId}`);
+      await apiRequest("POST", `/api/feedback/flags/${flagId}/status`, { status: "resolved" }).catch(() => {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/feedback/flagged"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/teachers"] });
+      toast({ title: "Feedback deleted", description: "Removed flagged feedback from system." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Failed to delete feedback", description: err.message, variant: "destructive" });
+    },
+  });
 
   const overdueDepartments = useMemo(
     () =>
@@ -198,12 +237,12 @@ export default function AdminPanel() {
               Manage teachers and monitor feedback
             </p>
           </div>
-          <Button asChild data-testid="button-add-teacher">
-            <a href="/admin/teachers">
+          <Link href="/admin/teachers">
+            <Button data-testid="button-add-teacher">
               <Plus className="mr-2 h-4 w-4" />
               Manage Teachers
-            </a>
-          </Button>
+            </Button>
+          </Link>
         </div>
 
         <Tabs defaultValue="overview" className="space-y-6">
@@ -319,7 +358,7 @@ export default function AdminPanel() {
                           {filteredOverdueDoubts.slice(0, 5).map((doubt) => (
                             <div
                               key={doubt.id}
-                              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2"
+                              className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2"
                             >
                               <p className="font-medium text-sm">{doubt.studentName}</p>
                               <p className="text-xs text-muted-foreground">
@@ -361,35 +400,68 @@ export default function AdminPanel() {
                       No flagged feedback at the moment.
                     </p>
                   ) : (
-                    <div className="space-y-2 max-h-48 overflow-y-auto">
-                      {flaggedFeedback.slice(0, 3).map((fb) => (
-                        <div
-                          key={fb.id}
-                          className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2"
-                        >
-                          <p className="font-medium text-sm">
-                            {fb.feedback?.studentName || "Unknown student"} → {fb.feedback?.teacherId || "Unknown teacher"}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground">
-                            {fb.feedback?.subject || "No subject"} · Rating {fb.feedback?.rating ?? "?"}/5
-                          </p>
-                          {fb.feedback?.comment && (
-                            <p className="text-xs text-muted-foreground line-clamp-2">
-                              {fb.feedback.comment}
-                            </p>
-                          )}
-                          {fb.reason && (
-                            <p className="text-[11px] text-destructive">
-                              Report: {fb.reason}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                      {flaggedFeedback.length > 3 && (
-                        <p className="text-xs text-muted-foreground text-center">
-                          +{flaggedFeedback.length - 3} more
-                        </p>
-                      )}
+                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                      {flaggedFeedback.map((fb) => {
+                        const targetTeacher = teachers.find(
+                          (t) => (t.id ?? (t as any)._id) === fb.feedback?.teacherId
+                        );
+                        return (
+                          <div
+                            key={fb.id}
+                            className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 space-y-1.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-medium text-sm truncate">
+                                  {fb.feedback?.studentName || "Unknown student"} &rarr; {targetTeacher?.name || fb.feedback?.teacherId || "Unknown teacher"}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                  {fb.feedback?.subject || "No subject"} · Rating {fb.feedback?.rating ?? "?"}/5
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs gap-1"
+                                  disabled={dismissFlagMutation.isPending}
+                                  onClick={() => dismissFlagMutation.mutate(fb.id)}
+                                  title="Dismiss flag"
+                                >
+                                  <Check className="h-3 w-3" /> Dismiss
+                                </Button>
+                                {fb.feedbackId && (
+                                  <Button
+                                    size="sm"
+                                    variant="destructive"
+                                    className="h-7 px-2 text-xs gap-1"
+                                    disabled={deleteFlaggedFeedbackMutation.isPending}
+                                    onClick={() =>
+                                      deleteFlaggedFeedbackMutation.mutate({
+                                        feedbackId: fb.feedbackId,
+                                        flagId: fb.id,
+                                      })
+                                    }
+                                    title="Delete offending feedback"
+                                  >
+                                    <Trash2 className="h-3 w-3" /> Delete
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                            {fb.feedback?.comment && (
+                              <p className="text-xs text-muted-foreground line-clamp-2">
+                                {fb.feedback.comment}
+                              </p>
+                            )}
+                            {fb.reason && (
+                              <p className="text-[11px] text-destructive">
+                                Report: {fb.reason}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </CardContent>
@@ -419,23 +491,22 @@ export default function AdminPanel() {
 
             {/* Teacher selector */}
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm font-medium text-muted-foreground">Select Teacher:</span>
-              {teachers.map((t) => {
-                const tid = (t as any).id ?? (t as any)._id;
-                return (
-                  <button
-                    key={tid}
-                    onClick={() => setSelectedIntelTeacherId(tid)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                      intelTeacherId === tid
-                        ? "bg-emerald-500 text-white border-emerald-500"
-                        : "border-border hover:border-emerald-400 hover:bg-emerald-500/5"
-                    }`}
-                  >
-                    {t.name}
-                  </button>
-                );
-              })}
+              <span className="text-sm font-medium text-muted-foreground">Inspect Teacher:</span>
+              <Select value={intelTeacherId} onValueChange={setSelectedIntelTeacherId}>
+                <SelectTrigger className="w-full sm:w-[280px]">
+                  <SelectValue placeholder="Choose a teacher..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {teachers.map((t) => {
+                    const tid = (t as any).id ?? (t as any)._id;
+                    return (
+                      <SelectItem key={tid} value={tid}>
+                        {t.name} — {t.subject}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Intelligence grid */}

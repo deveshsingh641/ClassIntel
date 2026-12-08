@@ -1,15 +1,24 @@
 import { useEffect, useState } from "react";
 import { useRoute } from "wouter";
 import { withApiBase } from "@/lib/queryClient";
+import { Star, CheckCircle2, GraduationCap } from "lucide-react";
 
 interface ApiError {
   error?: string;
+}
+
+interface TeacherInfo {
+  id: string;
+  name: string;
+  subject: string;
+  department: string;
 }
 
 export default function QrFeedbackPage() {
   const [match, params] = useRoute("/qr-feedback/:teacherId");
   const teacherId = params?.teacherId || "";
 
+  const [teacher, setTeacher] = useState<TeacherInfo | null>(null);
   const [rating, setRating] = useState<number | null>(null);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -17,12 +26,28 @@ export default function QrFeedbackPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!teacherId) return;
+    let cancelled = false;
+    fetch(withApiBase(`/api/teachers/${teacherId}`))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && data.name) {
+          setTeacher(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [teacherId]);
+
+  useEffect(() => {
     setError(null);
   }, [rating, comment]);
 
   if (!match || !teacherId) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
         <div className="text-center px-4">
           <h1 className="text-2xl font-bold mb-2">Invalid QR link</h1>
           <p className="text-muted-foreground">This feedback link is not valid.</p>
@@ -69,11 +94,14 @@ export default function QrFeedbackPage() {
 
   if (success) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="max-w-md w-full px-4 text-center">
-          <h1 className="text-2xl font-bold mb-3">Thank you!</h1>
-          <p className="text-muted-foreground mb-4">
-            Your quick feedback has been recorded.
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+        <div className="glass-card rounded-2xl p-8 max-w-md w-full text-center space-y-3 border border-emerald-500/20">
+          <div className="mx-auto h-12 w-12 rounded-full bg-emerald-500/15 flex items-center justify-center">
+            <CheckCircle2 className="h-7 w-7 text-emerald-500" />
+          </div>
+          <h1 className="text-2xl font-bold">Thank you!</h1>
+          <p className="text-muted-foreground text-sm">
+            Your anonymous feedback{teacher ? ` for ${teacher.name}` : ""} has been recorded.
           </p>
         </div>
       </div>
@@ -81,31 +109,49 @@ export default function QrFeedbackPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <div className="max-w-md w-full px-4 py-8">
-        <h1 className="text-2xl font-bold mb-2 text-center">Quick Feedback</h1>
-        <p className="text-muted-foreground mb-6 text-center text-sm">
-          This is a 10-second, anonymous feedback form for this teacher. No login required.
-        </p>
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="glass-card rounded-2xl p-6 sm:p-8 max-w-md w-full border border-emerald-500/20 shadow-lg">
+        <div className="text-center mb-6 space-y-2">
+          <div className="mx-auto h-11 w-11 rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 flex items-center justify-center">
+            <GraduationCap className="h-6 w-6 text-white" />
+          </div>
+          <h1 className="text-2xl font-bold">Quick Lecture Feedback</h1>
+          {teacher ? (
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-foreground">{teacher.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {teacher.subject} &bull; {teacher.department}
+              </p>
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-xs">
+              Anonymous 10-second classroom feedback — no login required.
+            </p>
+          )}
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <p className="text-sm font-medium text-foreground text-center">How was this lecture?</p>
             <div className="flex justify-center gap-2">
-              {[1, 2, 3, 4, 5].map((star) => (
-                <button
-                  key={star}
-                  type="button"
-                  onClick={() => setRating(star)}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center border text-sm font-medium transition-colors ${
-                    rating === star
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-background text-foreground border-input hover:bg-muted"
-                  }`}
-                >
-                  {star}
-                </button>
-              ))}
+              {[1, 2, 3, 4, 5].map((star) => {
+                const selected = rating !== null && star <= rating;
+                return (
+                  <button
+                    key={star}
+                    type="button"
+                    aria-label={`Rate ${star} stars`}
+                    onClick={() => setRating(star)}
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center border transition-all ${
+                      selected
+                        ? "bg-amber-500/15 border-amber-500/50 text-amber-500 scale-105"
+                        : "bg-background text-muted-foreground border-input hover:bg-muted"
+                    }`}
+                  >
+                    <Star className={`h-5 w-5 ${selected ? "fill-amber-500 text-amber-500" : ""}`} />
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -117,22 +163,22 @@ export default function QrFeedbackPage() {
               id="comment"
               value={comment}
               onChange={(e) => setComment(e.target.value.slice(0, 300))}
-              className="w-full min-h-[80px] rounded-md border border-input bg-background px-3 py-2 text-sm resize-none"
+              className="w-full min-h-[90px] rounded-md border border-input bg-background px-3 py-2 text-sm resize-none"
               placeholder="In one short sentence, what stood out or could be better?"
             />
             <p className="text-xs text-muted-foreground text-right">{comment.length}/300</p>
           </div>
 
           {error && (
-            <p className="text-sm text-red-500 text-center">{error}</p>
+            <p className="text-sm text-destructive text-center">{error}</p>
           )}
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full h-10 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
+            className="w-full h-10 rounded-md bg-gradient-to-r from-emerald-500 to-green-600 text-white text-sm font-medium hover:from-emerald-600 hover:to-green-700 disabled:opacity-50 transition-all"
           >
-            {submitting ? "Submitting..." : "Submit Feedback"}
+            {submitting ? "Submitting..." : "Submit Anonymous Feedback"}
           </button>
         </form>
       </div>

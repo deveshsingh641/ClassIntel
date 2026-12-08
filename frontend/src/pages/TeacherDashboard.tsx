@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { StatCard } from "@/components/StatCard";
 import { FeedbackItem } from "@/components/FeedbackItem";
 import { RatingChart } from "@/components/RatingChart";
@@ -7,12 +7,12 @@ import { SearchFilter } from "@/components/SearchFilter";
 import { AIActionItems } from "@/components/AIActionItems";
 import { AIWeeklyDigest } from "@/components/AIWeeklyDigest";
 import { AIPredictiveTrend } from "@/components/AIPredictiveTrend";
-import { AISmartDoubtAnswer } from "@/components/AISmartDoubtAnswer";
 import { StudentRiskTable } from "@/components/StudentRiskTable";
 import { useAuth } from "@/contexts/AuthContext";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { MessageSquare, Star, TrendingUp, Users, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
+import { MessageSquare, Star, TrendingUp, Users, Sparkles, CheckCircle2, AlertCircle, Percent } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,6 +38,7 @@ interface DoubtItem {
 
 export default function TeacherDashboard() {
   const { user } = useAuth();
+  const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState("recent");
   const [filterRating, setFilterRating] = useState<number | null>(null);
@@ -46,12 +47,31 @@ export default function TeacherDashboard() {
   const [page, setPage] = useState(1);
   const limit = 10;
 
-  // Resolve the actual teacher profile (User ID ≠ Teacher ID)
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, sortBy, filterRating]);
+
+  // Resolve the actual teacher profile (User ID != Teacher ID)
   const { data: teacherProfile } = useQuery<any>({
     queryKey: ["/api/teachers/me"],
     retry: false,
   });
   const teacherId = teacherProfile?.id ?? teacherProfile?._id;
+
+  const { data: summary } = useQuery<{
+    total: number;
+    averageRating: number;
+    positiveCount: number;
+    uniqueStudents: number;
+    unreadCount?: number;
+    resolvedCount?: number;
+    respondedCount?: number;
+    responseRate?: number;
+    ratingDistribution: Array<{ rating: number; count: number }>;
+  }>({
+    queryKey: [`/api/feedback/teacher/${teacherId}/summary`],
+    enabled: !!teacherId,
+  });
 
   const { data: feedbackData, isLoading, error } = useQuery<{
     items: FeedbackWithTeacher[];
@@ -96,23 +116,40 @@ export default function TeacherDashboard() {
       const res = await apiRequest("POST", `/api/doubts/${id}/answer`, { answer });
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
+      setAnswerDrafts((prev) => {
+        const next = { ...prev };
+        delete next[variables.id];
+        return next;
+      });
       queryClient.invalidateQueries({ queryKey: ["/api/doubts/teacher"] });
+      toast({ title: "Answer sent", description: "The student can now view your response." });
+    },
+    onError: (err: Error) => {
+      toast({
+        title: "Failed to send answer",
+        description: err.message,
+        variant: "destructive",
+      });
     },
   });
 
-  const pageFeedbackCount = feedback.length;
-  const averageRating = pageFeedbackCount > 0 
-    ? feedback.reduce((sum, f) => sum + f.rating, 0) / pageFeedbackCount 
-    : 0;
-  const uniqueStudents = new Set(feedback.map((f) => f.studentName)).size;
+  const summaryTotal = summary?.total ?? totalFeedback;
+  const averageRating =
+    summary?.averageRating ??
+    (feedback.length > 0 ? feedback.reduce((sum, f) => sum + f.rating, 0) / feedback.length : 0);
+  const uniqueStudents =
+    summary?.uniqueStudents ?? new Set(feedback.map((f) => f.studentName)).size;
 
   const openDoubts = doubts.filter((d) => d.status !== "answered").length;
   const answeredDoubts = doubts.filter((d) => d.status === "answered").length;
 
   const ratingDistribution = useMemo(() => {
+    if (summary?.ratingDistribution?.length === 5) {
+      return [...summary.ratingDistribution].sort((a, b) => a.rating - b.rating);
+    }
     const counts = [0, 0, 0, 0, 0];
-    feedback.forEach(f => {
+    feedback.forEach((f) => {
       if (f.rating >= 1 && f.rating <= 5) {
         counts[f.rating - 1]++;
       }
@@ -124,7 +161,7 @@ export default function TeacherDashboard() {
       { rating: 4, count: counts[3] },
       { rating: 5, count: counts[4] },
     ];
-  }, [feedback]);
+  }, [summary, feedback]);
 
   const filteredFeedback = useMemo(() => {
     let result = [...feedback];
@@ -180,8 +217,9 @@ export default function TeacherDashboard() {
     },
   });
 
-  const resolvedCount = feedback.filter((f) => f.resolvedAt).length;
-  const unreadCount = feedback.filter((f) => !f.readAt).length;
+  const resolvedCount = summary?.resolvedCount ?? feedback.filter((f) => f.resolvedAt).length;
+  const unreadCount = summary?.unreadCount ?? feedback.filter((f) => !f.readAt).length;
+  const responseRate = summary?.responseRate ?? 0;
 
   const improvementValue =
     improvementData && improvementData.hasData
@@ -250,7 +288,7 @@ export default function TeacherDashboard() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <StatCard
             title="Total Feedback"
-            value={totalFeedback}
+            value={summaryTotal}
             subtitle="All time"
             icon={MessageSquare}
           />
@@ -285,6 +323,12 @@ export default function TeacherDashboard() {
             icon={CheckCircle2}
           />
           <StatCard
+            title="Response Rate"
+            value={`${Math.round(responseRate)}%`}
+            subtitle="Replied or read"
+            icon={Percent}
+          />
+          <StatCard
             title="Rating Improvement"
             value={improvementValue}
             subtitle={improvementSubtitle}
@@ -293,7 +337,7 @@ export default function TeacherDashboard() {
         </div>
 
         <Tabs defaultValue="feedback" className="space-y-6">
-          <TabsList>
+          <TabsList className="flex flex-wrap h-auto gap-1">
             <TabsTrigger value="feedback" data-testid="tab-feedback">Feedback</TabsTrigger>
             <TabsTrigger value="doubts" data-testid="tab-doubts">Doubt Wall</TabsTrigger>
             <TabsTrigger value="ai-insights" data-testid="tab-ai-insights">AI Insights</TabsTrigger>
@@ -307,6 +351,12 @@ export default function TeacherDashboard() {
               onSearchChange={setSearchQuery}
               sortBy={sortBy}
               onSortChange={setSortBy}
+              sortOptions={[
+                { value: "recent", label: "Most Recent" },
+                { value: "oldest", label: "Oldest First" },
+                { value: "rating-high", label: "Highest Rated" },
+                { value: "rating-low", label: "Lowest Rated" },
+              ]}
               filterRating={filterRating}
               onFilterRatingChange={setFilterRating}
               placeholder="Search feedback by student or content..."
@@ -421,13 +471,20 @@ export default function TeacherDashboard() {
                                 const data = await aiReplyMutation.mutateAsync({ question: doubt.question });
                                 const first = (data.templates || []).find((t) => typeof t === "string" && t.trim().length > 0);
                                 if (!first) {
-                                  alert("AI could not generate a reply suggestion. Please try again later.");
+                                  toast({
+                                    title: "No template available",
+                                    description: "Could not generate a reply suggestion. Try writing a custom response.",
+                                    variant: "destructive",
+                                  });
                                   return;
                                 }
                                 setAnswerDrafts((prev) => ({ ...prev, [doubt.id]: first.trim() }));
                               } catch (error: any) {
-                                console.error("AI reply suggestion error:", error);
-                                alert(error?.message || "Failed to generate AI reply suggestion");
+                                toast({
+                                  title: "Suggestion failed",
+                                  description: error?.message || "Failed to generate reply suggestion",
+                                  variant: "destructive",
+                                });
                               }
                             }}
                             disabled={aiReplyMutation.isPending}
@@ -477,7 +534,7 @@ export default function TeacherDashboard() {
                       <div key={item.rating} className="flex items-center justify-between py-2 border-b last:border-0">
                         <span className="text-sm text-muted-foreground">{item.rating}-star ratings</span>
                         <span className="font-medium">
-                          {item.count} ({pageFeedbackCount > 0 ? Math.round((item.count / pageFeedbackCount) * 100) : 0}%)
+                          {item.count} ({summaryTotal > 0 ? Math.round((item.count / summaryTotal) * 100) : 0}%)
                         </span>
                       </div>
                     ))}
@@ -487,7 +544,7 @@ export default function TeacherDashboard() {
 
               <div className="space-y-6">
                 <TeacherInsightsPanel
-                  totalFeedback={pageFeedbackCount}
+                  totalFeedback={summaryTotal}
                   averageRating={averageRating}
                   uniqueStudents={uniqueStudents}
                   ratingDistribution={ratingDistribution}

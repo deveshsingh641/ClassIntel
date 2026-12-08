@@ -16,9 +16,18 @@ import {
 
 const router = Router();
 
+function safeParseJson<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string" || !raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 router.post("/quizzes", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
-    const teacherId = await getTeacherId(req.user!);
+    const teacherId = (await getTeacherId(req.user!)) || req.user!.id;
 
     const data = createQuizSchema.parse(req.body);
     const quiz = await QuizModel.create({
@@ -46,44 +55,35 @@ router.get("/quizzes", authenticateToken, async (req: AuthRequest, res) => {
     }
     if (req.user!.role === "student") query.isActive = true;
     const quizzes = await QuizModel.find(query).sort({ createdAt: -1 }).lean();
+
+    let attemptMap = new Map<string, any>();
+    if (req.user!.role === "student") {
+      const attempts = await QuizAttemptModel.find({ studentId: req.user!.id }).lean();
+      attemptMap = new Map(attempts.map((a: any) => [a.quizId?.toString?.() ?? a.quizId, a]));
+    }
+
     const result = quizzes.map((q: any) => {
-      const parsed = { ...q, id: q._id, questions: JSON.parse(q.questions || "[]") };
+      const qId = q._id?.toString?.() ?? q._id;
+      const questions = safeParseJson<any[]>(q.questions, []);
+      const parsed: any = { ...q, id: qId, questions };
       if (req.user!.role === "student") {
-        parsed.questions = parsed.questions.map((ques: any) => ({
+        parsed.questions = questions.map((ques: any) => ({
           question: ques.question,
           options: ques.options,
           points: ques.points,
         }));
+        const attempt = attemptMap.get(qId);
+        parsed.attempted = !!attempt;
+        if (attempt) {
+          parsed.myScore = attempt.score;
+          parsed.myPercentage = attempt.percentage;
+        }
       }
       return parsed;
     });
     res.json(result);
   } catch (error) {
     res.status(500).json({ error: "Failed to get quizzes" });
-  }
-});
-
-router.get("/quizzes/:id", authenticateToken, async (req: AuthRequest, res) => {
-  try {
-    const quiz = await QuizModel.findById(req.params.id).lean();
-    if (!quiz) return res.status(404).json({ error: "Quiz not found" });
-    const parsed: any = { ...quiz, id: (quiz as any)._id, questions: JSON.parse((quiz as any).questions || "[]") };
-    if (req.user!.role === "student") {
-      parsed.questions = parsed.questions.map((q: any) => ({
-        question: q.question, options: q.options, points: q.points,
-      }));
-    }
-    if (req.user!.role === "student") {
-      const attempt = await QuizAttemptModel.findOne({ quizId: req.params.id, studentId: req.user!.id }).lean();
-      parsed.attempted = !!attempt;
-      if (attempt) {
-        parsed.myScore = (attempt as any).score;
-        parsed.myPercentage = (attempt as any).percentage;
-      }
-    }
-    res.json(parsed);
-  } catch (error) {
-    res.status(500).json({ error: "Failed to get quiz" });
   }
 });
 
@@ -97,7 +97,10 @@ router.post("/quizzes/:id/submit", authenticateToken, requireRole("student"), as
     if (existing) return res.status(400).json({ error: "Already submitted" });
 
     const data = submitQuizSchema.parse(req.body);
-    const questions = JSON.parse((quiz as any).questions || "[]");
+    const questions = safeParseJson<any[]>((quiz as any).questions, []);
+    if (data.answers.length !== questions.length) {
+      return res.status(400).json({ error: "Please submit an answer for every question" });
+    }
 
     let score = 0;
     let totalPoints = 0;
@@ -170,12 +173,20 @@ router.post("/quizzes/:id/submit", authenticateToken, requireRole("student"), as
 
 router.get("/quizzes/:id/attempts", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
+    const quiz = await QuizModel.findById(req.params.id).lean();
+    if (!quiz) return res.status(404).json({ error: "Quiz not found" });
+    if (req.user!.role === "teacher") {
+      const myTeacherId = await getTeacherId(req.user!);
+      if (!myTeacherId || (quiz as any).teacherId !== myTeacherId) {
+        return res.status(403).json({ error: "You can only view attempts for your own quizzes" });
+      }
+    }
     const attempts = await QuizAttemptModel.find({ quizId: req.params.id }).sort({ submittedAt: -1 }).lean();
     const parsed = attempts.map((a: any) => ({
       ...a,
       id: a._id,
-      answers: JSON.parse(a.answers || "[]"),
-      cheatingFlags: JSON.parse(a.cheatingFlags || "[]"),
+      answers: safeParseJson<number[]>(a.answers, []),
+      cheatingFlags: safeParseJson<string[]>(a.cheatingFlags, []),
     }));
     res.json(parsed);
   } catch (error) {
@@ -187,6 +198,12 @@ router.patch("/quizzes/:id/toggle", authenticateToken, requireRole("teacher", "a
   try {
     const quiz = await QuizModel.findById(req.params.id);
     if (!quiz) return res.status(404).json({ error: "Quiz not found" });
+    if (req.user!.role === "teacher") {
+      const myTeacherId = await getTeacherId(req.user!);
+      if (!myTeacherId || quiz.teacherId !== myTeacherId) {
+        return res.status(403).json({ error: "You can only toggle your own quizzes" });
+      }
+    }
     quiz.isActive = !quiz.isActive;
     await quiz.save();
     res.json({ id: quiz._id, isActive: quiz.isActive });

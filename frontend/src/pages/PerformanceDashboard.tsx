@@ -13,8 +13,9 @@ import {
 import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
   Radar, ResponsiveContainer, BarChart, Bar, XAxis, YAxis,
-  CartesianGrid, Tooltip, Legend, Cell
+  CartesianGrid, Tooltip, Cell
 } from "recharts";
+import { Skeleton } from "@/components/ui/skeleton";
 import { getApiBaseUrl } from "@/lib/queryClient";
 
 const API = getApiBaseUrl();
@@ -39,7 +40,7 @@ function StudentPerformance() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: performance, isLoading: perfLoading } = useQuery({
+  const { data: performance, isLoading: perfLoading, isError: perfError } = useQuery({
     queryKey: ["/api/performance/my"],
     queryFn: async () => {
       const res = await fetch(`${API}/api/performance/my`, { headers: getHeaders() });
@@ -87,7 +88,7 @@ function StudentPerformance() {
 
   return (
     <div className="container mx-auto p-4 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold flex items-center gap-2">
             <TrendingUp className="h-8 w-8 text-primary" />
@@ -101,7 +102,17 @@ function StudentPerformance() {
         </Button>
       </div>
 
-      {!performance ? (
+      {perfLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
+        </div>
+      ) : perfError ? (
+        <Card>
+          <CardContent className="py-12 text-center text-destructive">
+            Failed to load performance evaluation. Please try again.
+          </CardContent>
+        </Card>
+      ) : !performance ? (
         <Card>
           <CardContent className="py-12 text-center space-y-4">
             <Brain className="h-16 w-16 mx-auto text-muted-foreground opacity-50" />
@@ -211,7 +222,7 @@ function StudentPerformance() {
                   {[
                     { label: "Attendance", weight: "30%", value: performance.attendance || 0, color: "from-emerald-500 to-green-400" },
                     { label: "Quiz Avg", weight: "30%", value: performance.quizAverage || 0, color: "from-blue-500 to-indigo-400" },
-                    { label: "Feedback", weight: "20%", value: Math.min(100, (performance.feedbackSentiment || 0 + 1) * 50), color: "from-purple-500 to-violet-400" },
+                    { label: "Feedback", weight: "20%", value: Math.max(0, Math.min(100, ((performance.feedbackSentiment ?? 0) + 1) * 50)), color: "from-purple-500 to-violet-400" },
                     { label: "Assignments", weight: "20%", value: performance.assignmentsTotal > 0 ? Math.round((performance.assignmentsSubmitted / performance.assignmentsTotal) * 100) : 0, color: "from-amber-500 to-orange-400" },
                   ].map((m) => (
                     <div key={m.label} className="flex items-center gap-2">
@@ -328,7 +339,7 @@ function MetricBar({ label, value }: { label: string; value: number }) {
 // Teacher View: All Students Performance
 
 function TeacherPerformanceView() {
-  const { data: performancesRaw = [] } = useQuery({
+  const { data: performancesRaw = [], isLoading: allLoading, isError: allError } = useQuery({
     queryKey: ["/api/performance/all"],
     queryFn: async () => {
       const res = await fetch(`${API}/api/performance/all`, { headers: getHeaders() });
@@ -405,10 +416,17 @@ function TeacherPerformanceView() {
           <CardContent>
             <ResponsiveContainer width="100%" height={250}>
               <BarChart data={gradeDistribution}>
-                <CartesianGrid strokeDasharray="3 3" />
+                <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
                 <XAxis dataKey="grade" />
                 <YAxis allowDecimals={false} />
-                <Tooltip />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "hsl(var(--popover))",
+                    borderColor: "hsl(var(--border))",
+                    borderRadius: "var(--radius)",
+                    color: "hsl(var(--popover-foreground))",
+                  }}
+                />
                 <Bar dataKey="count" name="Students">
                   {gradeDistribution.map((entry, i) => (
                     <Cell key={i} fill={GRADE_COLORS[entry.grade] || "#8884d8"} />
@@ -426,7 +444,13 @@ function TeacherPerformanceView() {
           <CardTitle>All Students</CardTitle>
         </CardHeader>
         <CardContent>
-          {performances.length === 0 ? (
+          {allLoading ? (
+            <div className="space-y-2">
+              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-12" />)}
+            </div>
+          ) : allError ? (
+            <p className="text-destructive text-center py-8">Failed to load student performance records.</p>
+          ) : performances.length === 0 ? (
             <p className="text-muted-foreground text-center py-8">No performance data yet. Students need to use the system first.</p>
           ) : (
             <div className="overflow-x-auto">

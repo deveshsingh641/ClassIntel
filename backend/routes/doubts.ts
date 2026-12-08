@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { storage } from "../storage";
-import { TeacherModel } from "@shared/schema";
+import { TeacherModel, DoubtModel } from "@shared/schema";
 import {
   authenticateToken,
   requireRole,
-  AuthRequest
+  AuthRequest,
+  getTeacherId
 } from "./common";
 
 const router = Router();
@@ -27,7 +28,7 @@ router.post("/doubts", authenticateToken, requireRole("student"), async (req: Au
       studentName: req.user!.name,
       question: question.trim(),
     });
-    res.json(doubt);
+    res.status(201).json(doubt);
   } catch (error) {
     console.error("Create doubt error:", error);
     res.status(500).json({ error: "Failed to create doubt" });
@@ -89,8 +90,18 @@ router.get("/doubts/teacher", authenticateToken, requireRole("teacher"), async (
 router.post("/doubts/:id/answer", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
     const { answer } = req.body as { answer?: string };
-    if (!answer || !answer.trim()) {
+    if (!answer || typeof answer !== "string" || !answer.trim()) {
       return res.status(400).json({ error: "Answer is required" });
+    }
+    const existing = await DoubtModel.findById(req.params.id).lean();
+    if (!existing) {
+      return res.status(404).json({ error: "Doubt not found" });
+    }
+    if (req.user!.role === "teacher") {
+      const myTeacherId = await getTeacherId(req.user!);
+      if (!myTeacherId || (existing as any).teacherId !== myTeacherId) {
+        return res.status(403).json({ error: "You can only answer doubts assigned to you" });
+      }
     }
     const updated = await storage.answerDoubt(req.params.id, answer.trim());
     res.json(updated);

@@ -93,8 +93,6 @@ export function RatingProgress({
   totalReviews,
   animated = true,
 }: RatingProgressProps) {
-  const percentage = (currentRating / targetRating) * 100;
-
   return (
     <div className="space-y-3">
       <div className="flex items-end justify-between">
@@ -115,55 +113,18 @@ export function RatingProgress({
 
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="p-2 bg-muted rounded">
-          <p className="text-muted-foreground">Next Milestone</p>
+          <p className="text-muted-foreground">Excellence Goal (4.5)</p>
           <p className="font-semibold">
-            {(4.5 - currentRating).toFixed(2)} points away
+            {currentRating >= 4.5 ? "Achieved" : `${(4.5 - currentRating).toFixed(2)} points away`}
           </p>
         </div>
         <div className="p-2 bg-muted rounded">
-          <p className="text-muted-foreground">Perfect Score</p>
+          <p className="text-muted-foreground">Perfect Score (5.0)</p>
           <p className="font-semibold">
-            {(5.0 - currentRating).toFixed(2)} points away
+            {currentRating >= 5 ? "Achieved" : `${(5.0 - currentRating).toFixed(2)} points away`}
           </p>
         </div>
       </div>
-    </div>
-  );
-}
-
-export interface SkillProgressProps {
-  skills: Array<{
-    name: string;
-    value: number;
-    max?: number;
-  }>;
-  animated?: boolean;
-}
-
-export function SkillProgress({
-  skills,
-  animated = true,
-}: SkillProgressProps) {
-  return (
-    <div className="space-y-4">
-      {skills.map((skill, index) => (
-        <div key={skill.name} className="animate-slideInUp" style={{ animationDelay: `${index * 0.1}s` }}>
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-sm font-medium text-foreground">
-              {skill.name}
-            </span>
-            <span className="text-sm font-semibold text-muted-foreground">
-              {skill.value}{skill.max ? `/${skill.max}` : ""}
-            </span>
-          </div>
-          <ProgressBar
-            value={skill.value}
-            max={skill.max}
-            showLabel={false}
-            animated={animated}
-          />
-        </div>
-      ))}
     </div>
   );
 }

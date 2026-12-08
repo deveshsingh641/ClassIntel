@@ -6,9 +6,9 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { GitMerge, Pencil, Star, MessageSquare, Plus, Loader2 } from "lucide-react";
+import { GitMerge, Pencil, Star, MessageSquare, Loader2 } from "lucide-react";
 
 interface DepartmentStats {
   department: string;
@@ -22,7 +22,7 @@ export function DepartmentManagement() {
   const [newName, setNewName] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
-  const { data: stats = [], isLoading, refetch } = useQuery<DepartmentStats[]>({
+  const { data: stats = [], isLoading, isError, refetch } = useQuery<DepartmentStats[]>({
     queryKey: ["/api/analytics/departments/comparison"],
   });
 
@@ -80,6 +80,8 @@ export function DepartmentManagement() {
           <div className="flex justify-center p-8">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
+        ) : isError ? (
+          <p className="text-center py-8 text-destructive text-sm">Failed to load department statistics.</p>
         ) : stats.length === 0 ? (
           <p className="text-center py-8 text-muted-foreground">No departments found in the system.</p>
         ) : (
@@ -155,7 +157,6 @@ export function DepartmentManagement() {
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Enter new department name"
-                  autoFocus
                 />
               </div>
             </div>

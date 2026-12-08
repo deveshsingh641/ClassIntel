@@ -1,12 +1,10 @@
 import { type Express } from "express";
 import { type Server } from "http";
-import { storage } from "../storage";
 import authRouter from "./auth";
 import teachersRouter from "./teachers";
 import doubtsRouter from "./doubts";
 import quizzesRouter from "./quizzes";
 import attendanceRouter from "./attendance";
-import studyGroupsRouter from "./study-groups";
 import analyticsRouter from "./analytics";
 import feedbackRouter from "./feedback";
 import academicServicesRouter from "./academic-services";
@@ -41,7 +39,6 @@ export async function registerRoutes(
   app.use("/api", doubtsRouter);
   app.use("/api", quizzesRouter);
   app.use("/api", attendanceRouter);
-  app.use("/api", studyGroupsRouter);
   app.use("/api", analyticsRouter);
   app.use("/api", feedbackRouter);
   app.use("/api", academicServicesRouter);
@@ -51,4 +48,3 @@ export async function registerRoutes(
 
   return httpServer;
 }
-export type { AuthRequest } from "./common";

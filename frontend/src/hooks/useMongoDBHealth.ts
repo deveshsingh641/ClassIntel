@@ -25,18 +25,24 @@ export function useMongoDBHealth(enabled = true, intervalMs = 30000) {
 
   useEffect(() => {
     if (!enabled) return;
+    let isMounted = true;
+    let activeController: AbortController | null = null;
 
-    // Render free-tier cold start can take up to 45-50s on initial wake up.
     const timeoutMs = import.meta.env.PROD ? 50000 : 10000;
 
     const checkHealth = async () => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const url = withApiBase('/api/health');
         const response = await fetch(url, { 
           method: 'GET',
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: controller.signal,
           credentials: 'include',
         });
+        if (!isMounted) return;
 
         const contentType = response.headers.get('content-type') || '';
         const isJson = contentType.toLowerCase().includes('application/json');
@@ -50,6 +56,7 @@ export function useMongoDBHealth(enabled = true, intervalMs = 30000) {
           }
 
           const data = await response.json();
+          if (!isMounted) return;
           setHealth({
             status: data.status || 'ok',
             mongodb: data.mongodb || 'connected',
@@ -62,6 +69,7 @@ export function useMongoDBHealth(enabled = true, intervalMs = 30000) {
         } else {
           const data = isJson ? await response.json().catch(() => ({})) : {};
           const fallbackText = !isJson ? (await response.text()).slice(0, 200) : undefined;
+          if (!isMounted) return;
           setHealth({
             status: 'error',
             mongodb: 'disconnected',
@@ -75,10 +83,12 @@ export function useMongoDBHealth(enabled = true, intervalMs = 30000) {
           setIsWakingUp(false);
         }
       } catch (error) {
+        if (!isMounted) return;
         const errorName =
           error && typeof error === 'object' && typeof (error as any).name === 'string'
             ? String((error as any).name)
             : '';
+        if (errorName === 'AbortError' && !isMounted) return;
         const isTimeout = errorName === 'AbortError' || errorName === 'TimeoutError';
 
         if (isTimeout && import.meta.env.PROD) {
@@ -86,7 +96,7 @@ export function useMongoDBHealth(enabled = true, intervalMs = 30000) {
         }
 
         const message = isTimeout
-          ? `Server is waking up (Render free tier cold start). Please wait ~30s...`
+          ? `Server is waking up. Please wait ~30s...`
           : error instanceof Error
             ? error.message
             : 'Unknown error';
@@ -97,15 +107,19 @@ export function useMongoDBHealth(enabled = true, intervalMs = 30000) {
           timestamp: new Date().toISOString(),
         });
         setConsecutiveFailures(prev => prev + 1);
+      } finally {
+        clearTimeout(timer);
       }
     };
 
-    // Initial check
     checkHealth();
 
-    // Set up interval
     const interval = setInterval(checkHealth, intervalMs);
-    return () => clearInterval(interval);
+    return () => {
+      isMounted = false;
+      activeController?.abort();
+      clearInterval(interval);
+    };
   }, [enabled, intervalMs]);
 
   return {

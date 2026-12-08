@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Search, Filter, X, Calendar, Star, Users } from "lucide-react";
+import { Search, Filter, X, Star, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,7 +31,6 @@ export interface SearchFilters {
   maxRating: number;
   minFeedback: number;
   sortBy: string;
-  dateRange: "all" | "week" | "month" | "year";
 }
 
 export function AdvancedSearch({ onSearch, departments = [], className }: AdvancedSearchProps) {
@@ -42,12 +41,17 @@ export function AdvancedSearch({ onSearch, departments = [], className }: Advanc
     maxRating: 5,
     minFeedback: 0,
     sortBy: "rating-desc",
-    dateRange: "all",
   });
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
 
   const handleFilterChange = (key: keyof SearchFilters, value: any) => {
     const newFilters = { ...filters, [key]: value };
+    setFilters(newFilters);
+    onSearch(newFilters);
+  };
+
+  const patchFilters = (patch: Partial<SearchFilters>) => {
+    const newFilters = { ...filters, ...patch };
     setFilters(newFilters);
     onSearch(newFilters);
   };
@@ -60,7 +64,6 @@ export function AdvancedSearch({ onSearch, departments = [], className }: Advanc
       maxRating: 5,
       minFeedback: 0,
       sortBy: "rating-desc",
-      dateRange: "all",
     };
     setFilters(defaultFilters);
     onSearch(defaultFilters);
@@ -71,7 +74,6 @@ export function AdvancedSearch({ onSearch, departments = [], className }: Advanc
     filters.minRating > 0,
     filters.maxRating < 5,
     filters.minFeedback > 0,
-    filters.dateRange !== "all",
   ].filter(Boolean).length;
 
   return (
@@ -195,28 +197,6 @@ export function AdvancedSearch({ onSearch, departments = [], className }: Advanc
                     />
                   </div>
 
-                  {/* Date Range */}
-                  <div className="space-y-2">
-                    <Label className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4" />
-                      Time Period
-                    </Label>
-                    <Select
-                      value={filters.dateRange}
-                      onValueChange={(value) => handleFilterChange("dateRange", value)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All Time</SelectItem>
-                        <SelectItem value="week">Last Week</SelectItem>
-                        <SelectItem value="month">Last Month</SelectItem>
-                        <SelectItem value="year">Last Year</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
                   {/* Sort By */}
                   <div className="space-y-2">
                     <Label>Sort By</Label>
@@ -248,40 +228,40 @@ export function AdvancedSearch({ onSearch, departments = [], className }: Advanc
           {filters.department !== "all" && (
             <Badge variant="secondary" className="gap-1">
               Department: {filters.department}
-              <X
-                className="h-3 w-3 cursor-pointer"
+              <button
+                type="button"
+                aria-label="Clear department filter"
+                className="ml-0.5 rounded-full hover:bg-muted p-0.5"
                 onClick={() => handleFilterChange("department", "all")}
-              />
+              >
+                <X className="h-3 w-3" />
+              </button>
             </Badge>
           )}
           {(filters.minRating > 0 || filters.maxRating < 5) && (
             <Badge variant="secondary" className="gap-1">
               Rating: {filters.minRating}-{filters.maxRating}
-              <X
-                className="h-3 w-3 cursor-pointer"
-                onClick={() => {
-                  handleFilterChange("minRating", 0);
-                  handleFilterChange("maxRating", 5);
-                }}
-              />
+              <button
+                type="button"
+                aria-label="Clear rating range filter"
+                className="ml-0.5 rounded-full hover:bg-muted p-0.5"
+                onClick={() => patchFilters({ minRating: 0, maxRating: 5 })}
+              >
+                <X className="h-3 w-3" />
+              </button>
             </Badge>
           )}
           {filters.minFeedback > 0 && (
             <Badge variant="secondary" className="gap-1">
               Min Feedback: {filters.minFeedback}
-              <X
-                className="h-3 w-3 cursor-pointer"
+              <button
+                type="button"
+                aria-label="Clear minimum feedback filter"
+                className="ml-0.5 rounded-full hover:bg-muted p-0.5"
                 onClick={() => handleFilterChange("minFeedback", 0)}
-              />
-            </Badge>
-          )}
-          {filters.dateRange !== "all" && (
-            <Badge variant="secondary" className="gap-1">
-              {filters.dateRange.charAt(0).toUpperCase() + filters.dateRange.slice(1)}
-              <X
-                className="h-3 w-3 cursor-pointer"
-                onClick={() => handleFilterChange("dateRange", "all")}
-              />
+              >
+                <X className="h-3 w-3" />
+              </button>
             </Badge>
           )}
         </div>

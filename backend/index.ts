@@ -30,6 +30,7 @@ const isDev = process.env.NODE_ENV !== "production";
 dotenv.config({ path: envPath });
 
 const app = express();
+app.set("trust proxy", 1);
 const httpServer = createServer(app);
 
 function sleep(ms: number) {
@@ -75,12 +76,11 @@ app.use(
       }
 
       const isAllowed =
-        parsedOrigins.length === 0 ||
-        parsedOrigins.includes("*") ||
-        parsedOrigins.includes(origin) ||
-        origin.endsWith(".vercel.app") ||
-        origin.endsWith(".onrender.com") ||
-        /^https?:\/\/localhost(:\d+)?$/.test(origin);
+        parsedOrigins.length === 0
+          ? isDev || /^https?:\/\/localhost(:\d+)?$/.test(origin)
+          : parsedOrigins.includes("*") ||
+            parsedOrigins.includes(origin) ||
+            /^https?:\/\/localhost(:\d+)?$/.test(origin);
 
       if (isAllowed) {
         callback(null, true);
@@ -158,9 +158,17 @@ app.use((req, res, next) => {
     // 1. Register routes & middleware immediately
     await registerRoutes(httpServer, app);
 
+    app.use("/api/*", (_req, res) => {
+      res.status(404).json({ error: "API endpoint not found" });
+    });
+
     app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+      if (res.headersSent) return;
       const status = err.status || err.statusCode || 500;
-      const message = err.message || "Internal Server Error";
+      const message =
+        process.env.NODE_ENV === "production" && status >= 500
+          ? "Internal Server Error"
+          : err.message || "Internal Server Error";
 
       res.status(status).json({ message });
     });
@@ -253,6 +261,7 @@ app.use((req, res, next) => {
           log(`Sending keep-alive ping to ${renderUrl}...`, "server");
           const client = renderUrl.startsWith("https") ? https : http;
           client.get(renderUrl, (res) => {
+            res.resume();
             log(`Keep-alive ping response status: ${res.statusCode}`, "server");
           }).on("error", (err) => {
             console.warn("[server] Keep-alive ping error:", err.message);

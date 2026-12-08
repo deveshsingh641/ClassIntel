@@ -4,32 +4,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Brain, Loader2 } from "lucide-react";
+import { Brain, Info, Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-
-const DEPARTMENTS = [
-  "Computer Science",
-  "Electronics",
-  "Mechanical",
-  "Civil",
-  "Information Technology",
-];
 
 export default function Signup() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"student" | "teacher">("student");
-  const [department, setDepartment] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const { signup } = useAuth();
   const { toast } = useToast();
@@ -37,7 +19,7 @@ export default function Signup() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !email || !password) {
+    if (!name.trim() || !email.trim() || !password) {
       toast({
         title: "Error",
         description: "Please fill in all required fields",
@@ -55,29 +37,19 @@ export default function Signup() {
       return;
     }
 
-    if (role === "teacher" && !department) {
-      toast({
-        title: "Error",
-        description: "Please select a department",
-        variant: "destructive",
-      });
-      return;
-    }
-
     setIsLoading(true);
     try {
       await signup({
-        name,
-        email,
+        name: name.trim(),
+        email: email.trim(),
         password,
-        role,
-        department: role === "teacher" ? department : undefined,
+        role: "student",
       });
       toast({
         title: "Account created!",
         description: "Welcome to ClassIntel AI",
       });
-      setLocation(role === "teacher" ? "/teacher" : "/student");
+      setLocation("/student");
     } catch (error) {
       toast({
         title: "Signup failed",
@@ -98,9 +70,9 @@ export default function Signup() {
               <Brain className="h-8 w-8 text-white" />
             </div>
           </div>
-          <CardTitle className="text-2xl" data-testid="text-signup-title">Create Account</CardTitle>
+          <CardTitle className="text-2xl" data-testid="text-signup-title">Create Student Account</CardTitle>
           <CardDescription>
-            Join ClassIntel AI — AI-powered classroom intelligence
+            Join ClassIntel AI — classroom feedback &amp; learning portal
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -121,7 +93,7 @@ export default function Signup() {
               <Input
                 id="email"
                 type="email"
-                placeholder="you@example.com"
+                placeholder="you@college.edu"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 data-testid="input-email"
@@ -140,45 +112,12 @@ export default function Signup() {
               />
             </div>
 
-            <div className="space-y-3">
-              <Label>I am a</Label>
-              <RadioGroup
-                value={role}
-                onValueChange={(val) => setRole(val as "student" | "teacher")}
-                className="flex gap-4"
-              >
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="student" id="student" data-testid="radio-student" />
-                  <Label htmlFor="student" className="font-normal cursor-pointer">
-                    Student
-                  </Label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="teacher" id="teacher" data-testid="radio-teacher" />
-                  <Label htmlFor="teacher" className="font-normal cursor-pointer">
-                    Teacher
-                  </Label>
-                </div>
-              </RadioGroup>
+            <div className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/40 p-3 text-xs text-muted-foreground">
+              <Info className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" />
+              <span>
+                Self-registration creates a Student account. Faculty and Administrator accounts are provisioned by your institution&apos;s administrator.
+              </span>
             </div>
-
-            {role === "teacher" && (
-              <div className="space-y-2">
-                <Label htmlFor="department">Department</Label>
-                <Select value={department} onValueChange={setDepartment}>
-                  <SelectTrigger id="department" data-testid="select-department">
-                    <SelectValue placeholder="Select your department" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {DEPARTMENTS.map((dept) => (
-                      <SelectItem key={dept} value={dept}>
-                        {dept}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
 
             <Button
               type="submit"

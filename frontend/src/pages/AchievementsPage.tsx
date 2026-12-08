@@ -1,16 +1,15 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { withApiBase } from "@/lib/queryClient";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
-import { Trophy, Star, Zap, BookOpen, MessageSquare, Users, Check, Lock } from "lucide-react";
+import { Trophy, Zap, Check, Lock } from "lucide-react";
 import { Confetti } from "@/components/Confetti";
-import { useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 
 function getHeaders() {
@@ -25,16 +24,13 @@ const rarityConfig = {
   legendary: { label: "Legendary", color: "from-amber-400 to-orange-500",   glow: "shadow-amber-500/40" },
 };
 
-const categoryIcons: Record<string, React.ElementType> = {
-  academic: BookOpen,
-  attendance: Star,
-  social: MessageSquare,
-  engagement: Users,
-};
-
 function AchievementCard({ achievement }: { achievement: any }) {
   const rarity = rarityConfig[achievement.rarity as keyof typeof rarityConfig] || rarityConfig.common;
-  const CategoryIcon = categoryIcons[achievement.category] || Star;
+  const unlockedDate = achievement.unlockedAt ? new Date(achievement.unlockedAt) : null;
+  const unlockedRel =
+    unlockedDate && !isNaN(unlockedDate.getTime())
+      ? formatDistanceToNow(unlockedDate, { addSuffix: true })
+      : null;
 
   return (
     <div className={`relative group rounded-2xl p-[1px] transition-all duration-300 ${achievement.unlocked ? `bg-gradient-to-br ${rarity.color} shadow-lg ${rarity.glow}` : "bg-border"}`}>
@@ -56,9 +52,9 @@ function AchievementCard({ achievement }: { achievement: any }) {
           <p className={`font-semibold text-sm mb-0.5 ${!achievement.unlocked ? "text-muted-foreground" : ""}`}>{achievement.title}</p>
           <p className="text-[11px] text-muted-foreground leading-tight">{achievement.description}</p>
         </div>
-        {achievement.unlocked && achievement.unlockedAt && (
+        {achievement.unlocked && unlockedRel && (
           <p className="text-[10px] text-muted-foreground/60">
-            Unlocked {formatDistanceToNow(new Date(achievement.unlockedAt), { addSuffix: true })}
+            Unlocked {unlockedRel}
           </p>
         )}
         {achievement.unlocked && (
@@ -86,8 +82,12 @@ export default function AchievementsPage() {
     },
   });
 
+  const handleConfettiComplete = useCallback(() => {
+    setShowConfetti(false);
+  }, []);
+
   const evaluateMut = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (_manual?: boolean) => {
       const res = await fetch(withApiBase("/api/achievements/evaluate"), {
         method: "POST",
         headers: { ...getHeaders(), "Content-Type": "application/json" },
@@ -95,25 +95,24 @@ export default function AchievementsPage() {
       if (!res.ok) throw new Error("Evaluation failed");
       return res.json();
     },
-    onSuccess: (data) => {
+    onSuccess: (data, manual) => {
       queryClient.invalidateQueries({ queryKey: ["/api/achievements/my"] });
       if (data.newlyUnlocked?.length > 0) {
         setShowConfetti(true);
-        setTimeout(() => setShowConfetti(false), 5000);
         toast({
           title: `🎉 ${data.newlyUnlocked.length} new badge${data.newlyUnlocked.length > 1 ? "s" : ""} unlocked!`,
           description: data.newlyUnlocked.map((a: any) => `${a.icon} ${a.title}`).join(", "),
         });
-      } else {
-        toast({ title: "All caught up!", description: "No new badges this time. Keep engaging!" });
+      } else if (manual) {
+        toast({ title: "All caught up!", description: "No new badges unlocked right now. Keep engaging!" });
       }
     },
     onError: (e: Error) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
-  // Auto-evaluate on mount for students
+  // Auto-evaluate quietly on mount for students
   useEffect(() => {
-    if (user?.role === "student") evaluateMut.mutate();
+    if (user?.role === "student") evaluateMut.mutate(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.role]);
 
@@ -121,13 +120,23 @@ export default function AchievementsPage() {
   const total = achievements.length;
   const progress = total > 0 ? Math.round((unlocked.length / total) * 100) : 0;
 
+  const rarestUnlocked = unlocked.some((a: any) => a.rarity === "legendary")
+    ? "Legendary"
+    : unlocked.some((a: any) => a.rarity === "rare")
+      ? "Rare"
+      : unlocked.some((a: any) => a.rarity === "uncommon")
+        ? "Uncommon"
+        : unlocked.length > 0
+          ? "Common"
+          : "—";
+
   const categories = ["all", "academic", "attendance", "social", "engagement"];
   const [activeCategory, setActiveCategory] = useState("all");
   const filtered = activeCategory === "all" ? achievements : achievements.filter((a: any) => a.category === activeCategory);
 
   return (
     <div className="container max-w-5xl mx-auto px-4 py-8 space-y-8">
-      {showConfetti && <Confetti active={showConfetti} onComplete={() => setShowConfetti(false)} />}
+      {showConfetti && <Confetti active={showConfetti} onComplete={handleConfettiComplete} />}
 
       {/* Header */}
       <div className="glass-card rounded-3xl p-6 border border-amber-500/20 bg-gradient-to-br from-amber-500/5 to-orange-500/5">
@@ -148,7 +157,7 @@ export default function AchievementsPage() {
             </div>
           </div>
           {user?.role === "student" && (
-            <Button variant="outline" className="gap-2 border-amber-500/30 hover:bg-amber-500/10" onClick={() => evaluateMut.mutate()} disabled={evaluateMut.isPending}>
+            <Button variant="outline" className="gap-2 border-amber-500/30 hover:bg-amber-500/10" onClick={() => evaluateMut.mutate(true)} disabled={evaluateMut.isPending}>
               <Zap className="h-4 w-4 text-amber-500" />
               {evaluateMut.isPending ? "Checking..." : "Check Progress"}
             </Button>
@@ -162,7 +171,7 @@ export default function AchievementsPage() {
           { label: "Total Earned", value: unlocked.length, icon: "🏆", color: "from-amber-500 to-orange-400" },
           { label: "Remaining", value: total - unlocked.length, icon: "🔒", color: "from-slate-500 to-slate-400" },
           { label: "Completion", value: `${progress}%`, icon: "📊", color: "from-emerald-500 to-green-400" },
-          { label: "Rarest", value: unlocked.filter((a: any) => a.rarity === "legendary").length > 0 ? "Legendary" : "Rare", icon: "💎", color: "from-purple-500 to-indigo-400" },
+          { label: "Rarest", value: rarestUnlocked, icon: "💎", color: "from-purple-500 to-indigo-400" },
         ].map((stat) => (
           <Card key={stat.label} className="glass-card">
             <CardContent className="p-4 text-center">

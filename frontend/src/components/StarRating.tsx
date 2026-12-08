@@ -36,18 +36,8 @@ export function StarRating({
         const filled = index < Math.floor(rating);
         const partial = index === Math.floor(rating) && rating % 1 !== 0;
 
-        return (
-          <button
-            key={index}
-            type="button"
-            onClick={() => handleClick(index)}
-            disabled={!interactive}
-            className={cn(
-              "relative",
-              interactive && "cursor-pointer hover:scale-110 transition-transform"
-            )}
-            data-testid={`star-${index + 1}`}
-          >
+        const starEl = (
+          <>
             <Star
               className={cn(
                 sizeClasses[size],
@@ -65,6 +55,27 @@ export function StarRating({
                 style={{ clipPath: `inset(0 ${100 - (rating % 1) * 100}% 0 0)` }}
               />
             )}
+          </>
+        );
+
+        if (!interactive) {
+          return (
+            <span key={index} className="relative inline-flex" data-testid={`star-${index + 1}`}>
+              {starEl}
+            </span>
+          );
+        }
+
+        return (
+          <button
+            key={index}
+            type="button"
+            onClick={() => handleClick(index)}
+            aria-label={`Rate ${index + 1} out of ${maxRating} stars`}
+            className="relative cursor-pointer hover:scale-110 transition-transform"
+            data-testid={`star-${index + 1}`}
+          >
+            {starEl}
           </button>
         );
       })}

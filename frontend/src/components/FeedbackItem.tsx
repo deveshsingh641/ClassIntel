@@ -30,13 +30,15 @@ interface FeedbackItemProps {
 
 export function FeedbackItem({ feedback, showReplies = true }: FeedbackItemProps) {
   const [showThread, setShowThread] = useState(false);
-   const { toast } = useToast();
+  const [isFlagged, setIsFlagged] = useState(false);
+  const { toast } = useToast();
 
   const flagMutation = useMutation({
     mutationFn: async () => {
       await apiRequest("POST", `/api/feedback/${feedback.id}/flag`);
     },
     onSuccess: () => {
+      setIsFlagged(true);
       toast({
         title: "Flag submitted",
         description: "Thanks for reporting. Admins will review.",
@@ -50,6 +52,11 @@ export function FeedbackItem({ feedback, showReplies = true }: FeedbackItemProps
       });
     },
   });
+
+  const createdDate = feedback.createdAt ? new Date(feedback.createdAt) : null;
+  const dateLabel = createdDate && !isNaN(createdDate.getTime())
+    ? formatDistanceToNow(createdDate, { addSuffix: true })
+    : "Recently";
 
   return (
     <Card className="hover-elevate" data-testid={`feedback-item-${feedback.id}`}>
@@ -82,7 +89,7 @@ export function FeedbackItem({ feedback, showReplies = true }: FeedbackItemProps
               <div className="flex flex-col items-end gap-1">
                 <StarRating rating={feedback.rating} size="sm" />
                 <span className="text-xs text-muted-foreground">
-                  {formatDistanceToNow(feedback.createdAt, { addSuffix: true })}
+                  {dateLabel}
                 </span>
               </div>
             </div>
@@ -108,16 +115,16 @@ export function FeedbackItem({ feedback, showReplies = true }: FeedbackItemProps
                   variant="outline"
                   size="sm"
                   onClick={() => flagMutation.mutate()}
-                  disabled={flagMutation.isPending}
+                  disabled={flagMutation.isPending || isFlagged}
                 >
-                  {flagMutation.isPending ? "Flagging..." : "Flag"}
+                  {flagMutation.isPending ? "Flagging..." : isFlagged ? "Flagged" : "Flag"}
                 </Button>
               </div>
             )}
           </div>
         </div>
         {showReplies && showThread && (
-          <FeedbackThread feedbackId={feedback.id} />
+          <FeedbackThread feedbackId={feedback.id} feedbackComment={feedback.comment} />
         )}
       </CardContent>
     </Card>

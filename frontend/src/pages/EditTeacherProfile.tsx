@@ -24,6 +24,12 @@ export default function EditTeacherProfile() {
     queryKey: [`/api/teachers/${id}`],
   });
 
+  const { data: myTeacherProfile, isLoading: myTeacherLoading } = useQuery<Teacher>({
+    queryKey: ["/api/teachers/me"],
+    enabled: user?.role === "teacher",
+    retry: false,
+  });
+
   const [formData, setFormData] = useState({
     bio: "",
     profileImage: "",
@@ -52,6 +58,8 @@ export default function EditTeacherProfile() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/teachers/${id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/teachers"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/teachers/me"] });
       toast({
         title: "Profile updated",
         description: "Your profile has been updated successfully.",
@@ -72,7 +80,7 @@ export default function EditTeacherProfile() {
     updateMutation.mutate(formData);
   };
 
-  if (isLoading) {
+  if (isLoading || (user?.role === "teacher" && myTeacherLoading)) {
     return (
       <div className="container mx-auto px-4 py-8">
         <Skeleton className="h-10 w-64 mb-6" />
@@ -93,8 +101,9 @@ export default function EditTeacherProfile() {
     );
   }
 
-  // Check if user can edit (simplified - in production, link teacher to user)
-  const canEdit = user?.role === "admin" || user?.role === "teacher";
+  const canEdit =
+    user?.role === "admin" ||
+    (user?.role === "teacher" && (myTeacherProfile?.id === id || myTeacherProfile?.id === teacher.id));
 
   if (!canEdit) {
     return (

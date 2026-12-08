@@ -37,7 +37,7 @@ export function AuditLogViewer() {
   const [page, setPage] = useState(1);
   const limit = 20;
 
-  const { data, isLoading, refetch } = useQuery<AuditLogsResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<AuditLogsResponse>({
     queryKey: ["/api/admin/audit-logs", page, limit, searchTerm, roleFilter, actionFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -163,6 +163,8 @@ export function AuditLogViewer() {
           <div className="flex justify-center p-8">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
+        ) : isError ? (
+          <p className="text-center py-8 text-destructive text-sm">Failed to load audit logs.</p>
         ) : logs.length === 0 ? (
           <p className="text-center py-8 text-muted-foreground">No audit logs found matching your filters.</p>
         ) : (
@@ -182,7 +184,9 @@ export function AuditLogViewer() {
                 {logs.map((log) => (
                   <TableRow key={log.id}>
                     <TableCell className="text-xs text-muted-foreground font-mono">
-                      {format(new Date(log.createdAt), "yyyy-MM-dd HH:mm:ss")}
+                      {log.createdAt && !isNaN(new Date(log.createdAt).getTime())
+                        ? format(new Date(log.createdAt), "yyyy-MM-dd HH:mm:ss")
+                        : "-"}
                     </TableCell>
                     <TableCell className="font-medium">{log.userName}</TableCell>
                     <TableCell>{getRoleBadge(log.userRole)}</TableCell>

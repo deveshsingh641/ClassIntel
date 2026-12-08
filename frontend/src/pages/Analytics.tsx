@@ -1,13 +1,12 @@
 import { useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { EnhancedAnalytics } from "@/components/EnhancedAnalytics";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TrendChart } from "@/components/charts/TrendChart";
 import { ComparisonChart } from "@/components/charts/ComparisonChart";
 import { MonthlyPerformanceChart } from "@/components/charts/MonthlyPerformanceChart";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { TrendingUp, BarChart3, Calendar } from "lucide-react";
+import { TrendingUp, BarChart3 } from "lucide-react";
 
 interface TrendData {
   date: string;
@@ -71,43 +70,34 @@ export default function Analytics() {
         </p>
       </div>
 
-      <Tabs defaultValue="teacher" className="space-y-6">
+      <Tabs defaultValue={id ? "teacher" : "department"} className="space-y-6">
         <TabsList>
-          <TabsTrigger value="teacher" className="flex items-center gap-2">
-            <BarChart3 className="h-4 w-4" />
-            Teacher Analytics
-          </TabsTrigger>
+          {id && (
+            <TabsTrigger value="teacher" className="flex items-center gap-2">
+              <BarChart3 className="h-4 w-4" />
+              Teacher Analytics
+            </TabsTrigger>
+          )}
           <TabsTrigger value="department" className="flex items-center gap-2">
             <TrendingUp className="h-4 w-4" />
             Department Comparison
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="teacher" className="space-y-6">
-          {id && (
-            <>
-              <TrendChart
-                data={trends}
-                title="Feedback Trends Over Time"
-                description="Track feedback volume and average ratings over time"
-              />
-              <MonthlyPerformanceChart
-                data={monthly}
-                title="Monthly Performance Overview"
-                description="Monthly breakdown of feedback and ratings"
-              />
-            </>
-          )}
-          {!id && (
-            <Card>
-              <CardContent className="pt-6">
-                <p className="text-center text-muted-foreground">
-                  Select a teacher to view analytics
-                </p>
-              </CardContent>
-            </Card>
-          )}
-        </TabsContent>
+        {id && (
+          <TabsContent value="teacher" className="space-y-6">
+            <TrendChart
+              data={trends}
+              title="Feedback Trends Over Time"
+              description="Track feedback volume and average ratings over time"
+            />
+            <MonthlyPerformanceChart
+              data={monthly}
+              title="Monthly Performance Overview"
+              description="Monthly breakdown of feedback and ratings"
+            />
+          </TabsContent>
+        )}
 
         <TabsContent value="department" className="space-y-6">
           <ComparisonChart

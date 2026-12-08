@@ -10,18 +10,26 @@ router.post("/assignments", authenticateToken, requireRole("teacher", "admin"), 
     const { title, description, subject, dueDate, maxMarks } = req.body as {
       title?: string; description?: string; subject?: string; dueDate?: string; maxMarks?: number;
     };
-    if (!title?.trim() || !description?.trim() || !subject?.trim() || !dueDate) {
+    if (typeof title !== "string" || typeof description !== "string" || typeof subject !== "string" || !title.trim() || !description.trim() || !subject.trim() || !dueDate) {
       return res.status(400).json({ error: "Title, description, subject, and dueDate are required" });
     }
-    const teacherId = await getTeacherId(req.user!);
+    const parsedDue = new Date(dueDate);
+    if (isNaN(parsedDue.getTime())) {
+      return res.status(400).json({ error: "Invalid dueDate" });
+    }
+    const safeMaxMarks = maxMarks !== undefined ? Number(maxMarks) : 100;
+    if (!Number.isFinite(safeMaxMarks) || safeMaxMarks < 1 || safeMaxMarks > 1000) {
+      return res.status(400).json({ error: "maxMarks must be between 1 and 1000" });
+    }
+    const teacherId = (await getTeacherId(req.user!)) || req.user!.id;
     const doc = await AssignmentModel.create({
       teacherId,
       teacherName: req.user!.name || "Unknown",
       title: title.trim(),
       description: description.trim(),
       subject: subject.trim(),
-      dueDate: new Date(dueDate),
-      maxMarks: maxMarks ?? 100,
+      dueDate: parsedDue,
+      maxMarks: safeMaxMarks,
     });
     res.status(201).json(doc);
   } catch (error: any) {
@@ -29,15 +37,17 @@ router.post("/assignments", authenticateToken, requireRole("teacher", "admin"), 
   }
 });
 
-// GET /api/assignments — list all active assignments (student/teacher)
+// GET /api/assignments — list assignments (student sees active, teacher sees own, admin sees all)
 router.get("/assignments", authenticateToken, async (req: AuthRequest, res) => {
   try {
     const role = req.user!.role;
     let query: Record<string, unknown> = { isActive: true };
 
-    if (role === "teacher" || role === "admin") {
-      const teacherId = await getTeacherId(req.user!).catch(() => null);
-      if (teacherId) query = { teacherId };
+    if (role === "teacher") {
+      const teacherId = await getTeacherId(req.user!);
+      query = teacherId ? { teacherId } : { teacherId: req.user!.id };
+    } else if (role === "admin") {
+      query = {};
     }
 
     const docs = await AssignmentModel.find(query).sort({ dueDate: 1 }).lean();
@@ -47,22 +57,14 @@ router.get("/assignments", authenticateToken, async (req: AuthRequest, res) => {
   }
 });
 
-// GET /api/assignments/:id — single assignment
-router.get("/assignments/:id", authenticateToken, async (req, res) => {
-  try {
-    const doc = await AssignmentModel.findById(req.params.id).lean();
-    if (!doc) return res.status(404).json({ error: "Assignment not found" });
-    res.json(doc);
-  } catch (error: any) {
-    res.status(500).json({ error: error?.message || "Failed to fetch assignment" });
-  }
-});
-
-// PATCH /api/assignments/:id/toggle — teacher deactivates assignment
+// PATCH /api/assignments/:id/toggle — teacher/admin toggles assignment
 router.patch("/assignments/:id/toggle", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
-    const teacherId = await getTeacherId(req.user!);
-    const doc = await AssignmentModel.findOne({ _id: req.params.id, teacherId });
+    const filter: Record<string, any> = { _id: req.params.id };
+    if (req.user!.role === "teacher") {
+      filter.teacherId = await getTeacherId(req.user!);
+    }
+    const doc = await AssignmentModel.findOne(filter);
     if (!doc) return res.status(404).json({ error: "Assignment not found" });
     doc.isActive = !doc.isActive;
     await doc.save();
@@ -76,7 +78,9 @@ router.patch("/assignments/:id/toggle", authenticateToken, requireRole("teacher"
 router.post("/assignments/:id/submit", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
   try {
     const { text } = req.body as { text?: string };
-    if (!text?.trim()) return res.status(400).json({ error: "Submission text is required" });
+    if (typeof text !== "string" || !text.trim()) {
+      return res.status(400).json({ error: "Submission text is required" });
+    }
 
     const assignment = await AssignmentModel.findById(req.params.id);
     if (!assignment || !assignment.isActive) {
@@ -84,6 +88,14 @@ router.post("/assignments/:id/submit", authenticateToken, requireRole("student")
     }
     if (new Date() > assignment.dueDate) {
       return res.status(400).json({ error: "Submission deadline has passed" });
+    }
+
+    const existingSub = await AssignmentSubmissionModel.findOne({
+      assignmentId: req.params.id,
+      studentId: req.user!.id,
+    }).lean();
+    if (existingSub && (existingSub as any).gradedAt) {
+      return res.status(400).json({ error: "This submission has already been graded and cannot be edited" });
     }
 
     const submission = await AssignmentSubmissionModel.findOneAndUpdate(
@@ -103,10 +115,18 @@ router.post("/assignments/:id/submit", authenticateToken, requireRole("student")
   }
 });
 
-// GET /api/assignments/:id/submissions — teacher views all submissions
-router.get("/assignments/:id/submissions", authenticateToken, requireRole("teacher", "admin"), async (_req, res) => {
+// GET /api/assignments/:id/submissions — teacher/admin views all submissions
+router.get("/assignments/:id/submissions", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
-    const submissions = await AssignmentSubmissionModel.find({ assignmentId: _req.params.id }).sort({ submittedAt: 1 }).lean();
+    const assignment = await AssignmentModel.findById(req.params.id).lean();
+    if (!assignment) return res.status(404).json({ error: "Assignment not found" });
+    if (req.user!.role === "teacher") {
+      const myTeacherId = await getTeacherId(req.user!);
+      if (!myTeacherId || (assignment as any).teacherId !== myTeacherId) {
+        return res.status(403).json({ error: "You can only view submissions for your own assignments" });
+      }
+    }
+    const submissions = await AssignmentSubmissionModel.find({ assignmentId: req.params.id }).sort({ submittedAt: 1 }).lean();
     res.json(submissions);
   } catch (error: any) {
     res.status(500).json({ error: error?.message || "Failed to fetch submissions" });
@@ -123,15 +143,27 @@ router.get("/assignments/my-submissions/all", authenticateToken, requireRole("st
   }
 });
 
-// PUT /api/assignments/:id/submissions/:subId/grade — teacher grades
+// PUT /api/assignments/:id/submissions/:subId/grade — teacher/admin grades
 router.put("/assignments/:id/submissions/:subId/grade", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
-    const { grade, gradeFeedback } = req.body as { grade?: number; gradeFeedback?: string };
-    if (grade === undefined) return res.status(400).json({ error: "Grade is required" });
+    const assignment = await AssignmentModel.findById(req.params.id).lean();
+    if (!assignment) return res.status(404).json({ error: "Assignment not found" });
+    if (req.user!.role === "teacher") {
+      const myTeacherId = await getTeacherId(req.user!);
+      if (!myTeacherId || (assignment as any).teacherId !== myTeacherId) {
+        return res.status(403).json({ error: "You can only grade submissions for your own assignments" });
+      }
+    }
 
-    const submission = await AssignmentSubmissionModel.findByIdAndUpdate(
-      req.params.subId,
-      { grade, gradeFeedback: gradeFeedback || "", gradedAt: new Date() },
+    const { grade, gradeFeedback } = req.body as { grade?: number; gradeFeedback?: string };
+    const maxMarks = (assignment as any).maxMarks ?? 100;
+    if (typeof grade !== "number" || !Number.isFinite(grade) || grade < 0 || grade > maxMarks) {
+      return res.status(400).json({ error: `Grade must be a number between 0 and ${maxMarks}` });
+    }
+
+    const submission = await AssignmentSubmissionModel.findOneAndUpdate(
+      { _id: req.params.subId, assignmentId: req.params.id },
+      { grade, gradeFeedback: typeof gradeFeedback === "string" ? gradeFeedback.trim() : "", gradedAt: new Date() },
       { new: true }
     );
     if (!submission) return res.status(404).json({ error: "Submission not found" });

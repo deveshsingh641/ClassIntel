@@ -13,9 +13,24 @@ interface MonthlyPerformanceChartProps {
   description?: string;
 }
 
+const tooltipStyle = {
+  backgroundColor: "hsl(var(--popover))",
+  borderColor: "hsl(var(--border))",
+  color: "hsl(var(--popover-foreground))",
+  borderRadius: "8px",
+};
+
+function formatMonthLabel(ym: string): string {
+  const parts = ym.split("-").map(Number);
+  if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+    return new Date(parts[0], parts[1] - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+  }
+  return ym;
+}
+
 export function MonthlyPerformanceChart({ data, title = "Monthly Performance", description }: MonthlyPerformanceChartProps) {
   const chartData = data.map(item => ({
-    month: new Date(item.month + "-01").toLocaleDateString("en-US", { month: "short", year: "numeric" }),
+    month: formatMonthLabel(item.month),
     "Feedback Count": item.count,
     "Average Rating": Number(item.avgRating.toFixed(2)),
   }));
@@ -40,11 +55,11 @@ export function MonthlyPerformanceChart({ data, title = "Monthly Performance", d
                   <stop offset="95%" stopColor="hsl(var(--chart-2))" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="month" />
-              <YAxis yAxisId="left" />
-              <YAxis yAxisId="right" orientation="right" />
-              <Tooltip />
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="month" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+              <YAxis yAxisId="left" allowDecimals={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+              <YAxis yAxisId="right" orientation="right" domain={[0, 5]} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+              <Tooltip contentStyle={tooltipStyle} />
               <Legend />
               <Area
                 yAxisId="left"

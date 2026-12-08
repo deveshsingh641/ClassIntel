@@ -7,15 +7,17 @@ import {
   StudentPerformanceModel,
   QuizModel,
   QuizAttemptModel,
+  AssignmentModel,
+  AssignmentSubmissionModel,
   AttendanceRecordModel,
   AttendanceSessionModel,
   AuditLogModel
 } from "@shared/schema";
+import * as intelligence from "../intelligence";
 import {
   authenticateToken,
   requireRole,
   AuthRequest,
-  ABUSIVE_WORDS,
   escapeRegex,
   parsePositiveInt
 } from "./common";
@@ -135,12 +137,36 @@ router.patch("/admin/users/:userId/role", authenticateToken, requireRole("admin"
   }
 });
 
+// Public Platform Stats for Landing Page
+router.get("/stats/public", async (_req, res) => {
+  try {
+    const [totalTeachers, totalFeedback, departments, totalQuizzes] = await Promise.all([
+      TeacherModel.countDocuments({}),
+      FeedbackModel.countDocuments({}),
+      TeacherModel.distinct("department"),
+      QuizModel.countDocuments({ isActive: true }),
+    ]);
+    res.json({
+      totalTeachers,
+      totalFeedback,
+      totalDepartments: departments.filter(Boolean).length,
+      totalQuizzes,
+    });
+  } catch (error) {
+    console.error("Public stats error:", error);
+    res.status(500).json({ error: "Failed to load public stats" });
+  }
+});
+
 // Analytics Routes
 router.get("/analytics/teacher/:teacherId/trends", async (req, res) => {
   try {
     const { teacherId } = req.params;
     const startDate = req.query.startDate ? new Date(req.query.startDate as string) : undefined;
     const endDate = req.query.endDate ? new Date(req.query.endDate as string) : undefined;
+    if ((startDate && isNaN(startDate.getTime())) || (endDate && isNaN(endDate.getTime()))) {
+      return res.status(400).json({ error: "Invalid startDate or endDate" });
+    }
     
     const trends = await storage.getFeedbackTrends(teacherId, startDate, endDate);
     res.json(trends);
@@ -200,7 +226,7 @@ router.get("/analytics/teacher/:teacherId/improvement", async (req, res) => {
 // Leaderboard Routes
 router.get("/leaderboard/top-rated", async (req, res) => {
   try {
-    const limit = parseInt(req.query.limit as string) || 10;
+    const limit = Math.min(50, parsePositiveInt(req.query.limit, 10));
     const topTeachers = await storage.getTopRatedTeachers(limit);
     res.json(topTeachers);
   } catch (error) {
@@ -211,7 +237,7 @@ router.get("/leaderboard/top-rated", async (req, res) => {
 
 router.get("/leaderboard/most-feedback", async (req, res) => {
   try {
-    const limit = parseInt(req.query.limit as string) || 10;
+    const limit = Math.min(50, parsePositiveInt(req.query.limit, 10));
     const topTeachers = await storage.getMostFeedbackTeachers(limit);
     res.json(topTeachers);
   } catch (error) {
@@ -222,7 +248,7 @@ router.get("/leaderboard/most-feedback", async (req, res) => {
 
 router.get("/leaderboard/most-improved", async (req, res) => {
   try {
-    const limit = parseInt(req.query.limit as string) || 10;
+    const limit = Math.min(50, parsePositiveInt(req.query.limit, 10));
     const topTeachers = await storage.getMostImprovedTeachers(limit);
     res.json(topTeachers);
   } catch (error) {
@@ -234,7 +260,7 @@ router.get("/leaderboard/most-improved", async (req, res) => {
 // Admin Moderation / SLA Monitoring
 router.get("/admin/doubts/overdue", authenticateToken, requireRole("admin"), async (req: AuthRequest, res) => {
   try {
-    const days = parseInt(req.query.days as string) || 5;
+    const days = Math.min(365, parsePositiveInt(req.query.days, 5));
     const overdue = await storage.getOverdueDoubts(days);
     res.json(overdue);
   } catch (error) {
@@ -273,7 +299,7 @@ router.delete("/admin/feedback/:id", authenticateToken, requireRole("admin"), as
 // Activity Feed Route
 router.get("/activity/recent", async (req, res) => {
   try {
-    const limit = parseInt(req.query.limit as string) || 20;
+    const limit = Math.min(50, parsePositiveInt(req.query.limit, 20));
     const activity = await storage.getRecentActivity(limit);
     res.json(activity);
   } catch (error) {
@@ -282,51 +308,58 @@ router.get("/activity/recent", async (req, res) => {
   }
 });
 
-// Student Gamification
-router.get("/student/gamification", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
-  try {
-    const stats = await storage.getStudentGamification(req.user!.id);
-    res.json(stats);
-  } catch (error) {
-    console.error("Get student gamification error:", error);
-    res.status(500).json({ error: "Failed to load gamification stats" });
-  }
-});
-
-router.post("/student/achievements/:achievementId/claim", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
-  try {
-    const result = await storage.claimStudentAchievement(req.user!.id, req.params.achievementId);
-    res.json(result);
-  } catch (error) {
-    console.error("Claim achievement error:", error);
-    res.status(400).json({ error: error instanceof Error ? error.message : "Failed to claim achievement" });
-  }
-});
-
 // Predictive Student Performance
 router.post("/performance/predict", authenticateToken, async (req: AuthRequest, res) => {
   try {
     const studentId = req.user!.role === "student" ? req.user!.id : (req.body.studentId || req.user!.id);
     const student = await UserModel.findById(studentId).lean();
-    if (!student) return res.status(404).json({ error: "Student not found" });
+    if (!student || (student as any).role !== "student") {
+      return res.status(404).json({ error: "Student not found" });
+    }
 
-    const attendanceRecords = await AttendanceRecordModel.find({ studentId }).lean();
-    const totalSessions = await AttendanceSessionModel.countDocuments({ status: "closed" });
-    const attendancePercent = totalSessions > 0 ? Math.round((attendanceRecords.length / totalSessions) * 100) : 75;
+    const [attendanceRecords, allSessions, quizAttempts, activeAssignmentsCount, myAssignmentSubs, feedbacks] = await Promise.all([
+      AttendanceRecordModel.find({ studentId }).lean(),
+      AttendanceSessionModel.find({}).select("_id").lean(),
+      QuizAttemptModel.find({ studentId }).lean(),
+      AssignmentModel.countDocuments({ isActive: true }),
+      AssignmentSubmissionModel.countDocuments({ studentId }),
+      FeedbackModel.find({ studentId }).lean(),
+    ]);
 
-    const quizAttempts = await QuizAttemptModel.find({ studentId }).lean();
+    const validSessionIds = new Set(allSessions.map((s: any) => s._id.toString()));
+    const attendedSet = new Set(
+      attendanceRecords
+        .map((r: any) => r.sessionId?.toString?.() ?? r.sessionId)
+        .filter((id: string) => validSessionIds.has(id)),
+    );
+    const attendancePercent =
+      allSessions.length > 0 ? Math.min(100, Math.round((attendedSet.size / allSessions.length) * 100)) : 0;
+
     const quizAverage = quizAttempts.length > 0
-      ? Math.round(quizAttempts.reduce((sum, a: any) => sum + (a.percentage || 0), 0) / quizAttempts.length)
-      : 50;
+      ? Math.min(100, Math.round(quizAttempts.reduce((sum, a: any) => sum + (a.percentage || 0), 0) / quizAttempts.length))
+      : 0;
 
-    const feedbacks = await FeedbackModel.find({ studentId }).lean();
     const feedbackCount = feedbacks.length;
+    const comments = feedbacks.map((f: any) => f.comment || "").filter((c: string) => c.trim().length > 0);
+    const feedbackSentiment = comments.length > 0
+      ? Number(intelligence.batchSentiment(comments).aggregate.avgPolarity.toFixed(2))
+      : 0;
+
+    const assignmentCompletion = activeAssignmentsCount > 0
+      ? Math.min(100, Math.round((myAssignmentSubs / activeAssignmentsCount) * 100))
+      : 0;
 
     const engagementScore = Math.min(100, Math.round(
-      (attendancePercent * 0.3) + (quizAverage * 0.3) + (Math.min(feedbackCount * 10, 40))
+      (attendancePercent * 0.35) +
+      (quizAverage * 0.35) +
+      (Math.min(feedbackCount * 10, 30))
     ));
 
-    const weightedScore = (attendancePercent * 0.25) + (quizAverage * 0.35) + (engagementScore * 0.2) + (feedbackCount > 0 ? 20 : 0);
+    const weightedScore =
+      (attendancePercent * 0.3) +
+      (quizAverage * 0.35) +
+      (assignmentCompletion * 0.15) +
+      (engagementScore * 0.2);
     
     let predictedGrade: string;
     let failProbability: number;
@@ -341,11 +374,12 @@ router.post("/performance/predict", authenticateToken, async (req: AuthRequest, 
     else { predictedGrade = "F"; failProbability = 80; riskLevel = "high"; }
 
     const recommendations: string[] = [];
-    if (attendancePercent < 75) recommendations.push("Improve attendance - currently below 75%");
-    if (quizAverage < 50) recommendations.push("Focus on quiz preparation - average below 50%");
-    if (feedbackCount === 0) recommendations.push("Submit feedback to teachers to improve engagement");
-    if (engagementScore < 50) recommendations.push("Increase class participation and activities");
-    if (failProbability > 30) recommendations.push("Schedule one-on-one meeting with academic advisor");
+    if (allSessions.length > 0 && attendancePercent < 75) recommendations.push("Improve attendance — currently below 75%");
+    if (quizAttempts.length > 0 && quizAverage < 50) recommendations.push("Focus on quiz preparation — average below 50%");
+    if (activeAssignmentsCount > 0 && myAssignmentSubs < activeAssignmentsCount) recommendations.push("Complete pending course assignments on time");
+    if (feedbackCount === 0) recommendations.push("Submit course feedback to boost class engagement");
+    if (engagementScore < 50) recommendations.push("Increase class participation and study-assistant usage");
+    if (failProbability > 30) recommendations.push("Schedule a check-in with your instructor or advisor");
 
     const performance = await StudentPerformanceModel.findOneAndUpdate(
       { studentId },
@@ -353,10 +387,10 @@ router.post("/performance/predict", authenticateToken, async (req: AuthRequest, 
         studentId,
         studentName: (student as any).name,
         attendance: attendancePercent,
-        assignmentsSubmitted: quizAttempts.length,
-        assignmentsTotal: await QuizModel.countDocuments({ isActive: true }),
+        assignmentsSubmitted: myAssignmentSubs,
+        assignmentsTotal: activeAssignmentsCount,
         quizAverage,
-        feedbackSentiment: 0,
+        feedbackSentiment,
         engagementScore,
         predictedGrade,
         failProbability,
@@ -410,7 +444,7 @@ router.get("/performance/all", authenticateToken, requireRole("teacher", "admin"
 router.post("/admin/departments/rename", authenticateToken, requireRole("admin"), async (req: AuthRequest, res) => {
   try {
     const { oldName, newName } = req.body;
-    if (!oldName || !newName) {
+    if (typeof oldName !== "string" || typeof newName !== "string" || !oldName.trim() || !newName.trim()) {
       return res.status(400).json({ error: "oldName and newName are required" });
     }
 

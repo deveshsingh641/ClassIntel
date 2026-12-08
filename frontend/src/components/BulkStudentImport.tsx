@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Upload, FileSpreadsheet, AlertCircle, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,7 +18,17 @@ export function BulkStudentImport({ onImportComplete }: BulkStudentImportProps) 
   const [importStatus, setImportStatus] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const { toast } = useToast();
+
+  const stopProgressTimer = () => {
+    if (progressTimerRef.current) {
+      clearInterval(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => stopProgressTimer, []);
 
   const importMutation = useMutation({
     mutationFn: async (file: File) => {
@@ -47,15 +57,21 @@ export function BulkStudentImport({ onImportComplete }: BulkStudentImportProps) 
       return response.json();
     },
     onSuccess: (data) => {
+      stopProgressTimer();
       setImportStatus('success');
       setImportProgress(100);
+      const hasErrors = Array.isArray(data.errors) && data.errors.length > 0;
       toast({
-        title: "Import successful!",
-        description: `Successfully imported ${data.imported} students.`,
+        title: hasErrors ? "Partial import completed" : "Import successful!",
+        description: hasErrors
+          ? `Imported ${data.imported} of ${data.total} students (${data.errors.length} skipped/failed).`
+          : `Successfully imported ${data.imported} students.`,
+        variant: hasErrors ? "destructive" : "default",
       });
       onImportComplete?.();
     },
     onError: (error) => {
+      stopProgressTimer();
       setImportStatus('error');
       setErrorMessage(error.message || 'Failed to import students');
       toast({
@@ -96,21 +112,22 @@ export function BulkStudentImport({ onImportComplete }: BulkStudentImportProps) 
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (file) {
       handleFileImport(file);
     }
   };
 
   const handleFileImport = (file: File) => {
+    stopProgressTimer();
     setImportStatus('processing');
     setImportProgress(0);
     setErrorMessage('');
     
-    // Simulate progress
-    const progressInterval = setInterval(() => {
+    progressTimerRef.current = setInterval(() => {
       setImportProgress(prev => {
         if (prev >= 90) {
-          clearInterval(progressInterval);
+          stopProgressTimer();
           return prev;
         }
         return prev + 10;
@@ -205,18 +222,23 @@ Bob Jones,bob.jones@college.edu,Information Technology,student123`;
 
         {/* Success/Error Messages */}
         {importStatus === 'success' && (
-          <Alert className="border-green-200 bg-green-50">
-            <CheckCircle className="h-4 w-4 text-green-600" />
-            <AlertDescription className="text-green-800">
-              Students imported successfully! {importMutation.data?.imported} students added.
+          <Alert className="border-emerald-500/30 bg-emerald-500/10">
+            <CheckCircle className="h-4 w-4 text-emerald-500" />
+            <AlertDescription className="text-emerald-700 dark:text-emerald-300">
+              Imported {importMutation.data?.imported} student(s).
+              {Array.isArray(importMutation.data?.errors) && importMutation.data.errors.length > 0 && (
+                <span className="block text-xs mt-1 text-amber-600 dark:text-amber-400">
+                  {importMutation.data.errors.length} row(s) skipped: {importMutation.data.errors.slice(0, 2).join("; ")}
+                </span>
+              )}
             </AlertDescription>
           </Alert>
         )}
 
         {importStatus === 'error' && (
-          <Alert className="border-red-200 bg-red-50">
-            <AlertCircle className="h-4 w-4 text-red-600" />
-            <AlertDescription className="text-red-800">
+          <Alert className="border-destructive/30 bg-destructive/10">
+            <AlertCircle className="h-4 w-4 text-destructive" />
+            <AlertDescription className="text-destructive">
               {errorMessage}
             </AlertDescription>
           </Alert>

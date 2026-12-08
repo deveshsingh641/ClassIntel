@@ -1,4 +1,4 @@
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface ComparisonData {
@@ -13,20 +13,23 @@ interface ComparisonChartProps {
   description?: string;
 }
 
-const COLORS = [
-  "hsl(var(--chart-1))",
-  "hsl(var(--chart-2))",
-  "hsl(var(--chart-3))",
-  "hsl(var(--chart-4))",
-  "hsl(var(--chart-5))",
-];
+const tooltipStyle = {
+  backgroundColor: "hsl(var(--popover))",
+  borderColor: "hsl(var(--border))",
+  color: "hsl(var(--popover-foreground))",
+  borderRadius: "8px",
+};
 
 export function ComparisonChart({ data, title = "Department Comparison", description }: ComparisonChartProps) {
-  const chartData = data.map(item => ({
-    department: item.department,
-    "Average Rating": Number(item.avgRating.toFixed(2)),
-    "Total Feedback": item.totalFeedback,
-  }));
+  const chartData = data.map(item => {
+    const deptName = item.department || "Unassigned";
+    return {
+      department: deptName.length > 18 ? `${deptName.slice(0, 16)}…` : deptName,
+      fullDepartment: deptName,
+      "Average Rating": Number((item.avgRating || 0).toFixed(2)),
+      "Total Feedback": item.totalFeedback || 0,
+    };
+  });
 
   return (
     <Card>
@@ -37,19 +40,18 @@ export function ComparisonChart({ data, title = "Department Comparison", descrip
       <CardContent>
         {chartData.length > 0 ? (
           <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="department" />
-              <YAxis yAxisId="left" />
-              <YAxis yAxisId="right" orientation="right" />
-              <Tooltip />
+            <BarChart data={chartData} margin={{ bottom: 16 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="department" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+              <YAxis yAxisId="left" domain={[0, 5]} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+              <YAxis yAxisId="right" orientation="right" allowDecimals={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+              <Tooltip
+                contentStyle={tooltipStyle}
+                labelFormatter={(_label, payload) => payload?.[0]?.payload?.fullDepartment || _label}
+              />
               <Legend />
-              <Bar yAxisId="left" dataKey="Average Rating" fill="hsl(var(--primary))">
-                {chartData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                ))}
-              </Bar>
-              <Bar yAxisId="right" dataKey="Total Feedback" fill="hsl(var(--chart-2))" />
+              <Bar yAxisId="left" dataKey="Average Rating" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+              <Bar yAxisId="right" dataKey="Total Feedback" fill="hsl(var(--chart-2))" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         ) : (

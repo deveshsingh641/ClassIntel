@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { StudentAchievementClaimModel, QuizAttemptModel, AttendanceRecordModel, FeedbackModel, DoubtModel, CourseDocumentModel } from "@shared/schema";
+import { StudentAchievementClaimModel, QuizAttemptModel, AttendanceRecordModel, AttendanceSessionModel, FeedbackModel, DoubtModel, RagChatModel } from "@shared/schema";
 import { authenticateToken, AuthRequest } from "./common";
 
 const router = Router();
@@ -49,7 +49,7 @@ const ACHIEVEMENT_CATALOG = [
   {
     id: "scholar",
     title: "Scholar",
-    description: "Accessed 5 or more course notes",
+    description: "Asked 5 or more course note study queries",
     icon: "📚",
     category: "academic",
     rarity: "uncommon",
@@ -88,11 +88,6 @@ const ACHIEVEMENT_CATALOG = [
   },
 ];
 
-// GET /api/achievements/catalog — all available achievements
-router.get("/achievements/catalog", (_req, res) => {
-  res.json(ACHIEVEMENT_CATALOG);
-});
-
 // GET /api/achievements/my — student's unlocked achievements
 router.get("/achievements/my", authenticateToken, async (req: AuthRequest, res) => {
   try {
@@ -117,19 +112,28 @@ router.post("/achievements/evaluate", authenticateToken, async (req: AuthRequest
     const existing = await StudentAchievementClaimModel.find({ studentId }).lean();
     const unlockedIds = new Set(existing.map((c) => c.achievementId));
 
-    const [quizAttempts, feedback, doubts] = await Promise.all([
+    const [quizAttempts, feedback, doubts, ragQueries] = await Promise.all([
       QuizAttemptModel.find({ studentId }).lean(),
       FeedbackModel.find({ studentId }).lean(),
       DoubtModel.find({ studentId }).lean(),
+      RagChatModel.countDocuments({ userId: studentId }),
     ]);
 
     const newlyUnlocked: string[] = [];
 
     const tryUnlock = async (id: string) => {
       if (unlockedIds.has(id)) return;
-      await StudentAchievementClaimModel.create({ studentId, achievementId: id }).catch(() => {});
-      unlockedIds.add(id);
-      newlyUnlocked.push(id);
+      try {
+        await StudentAchievementClaimModel.create({ studentId, achievementId: id });
+        unlockedIds.add(id);
+        newlyUnlocked.push(id);
+      } catch (err: any) {
+        if (err?.code === 11000) {
+          unlockedIds.add(id);
+        } else {
+          throw err;
+        }
+      }
     };
 
     // Quiz-based
@@ -146,9 +150,16 @@ router.post("/achievements/evaluate", authenticateToken, async (req: AuthRequest
     if (doubts.length >= 3) await tryUnlock("curious_mind");
     if (doubts.length >= 10) await tryUnlock("knowledge_seeker");
 
-    // Attendance (use API estimate)
-    const records = await AttendanceRecordModel.find({ studentId }).lean();
-    if (records.length > 0) await tryUnlock("attendance_streak");
+    // Study assistant / Course notes queries
+    if (ragQueries >= 5) await tryUnlock("scholar");
+
+    // Attendance — evaluate true percentage across recorded sessions
+    const [records, totalSessions] = await Promise.all([
+      AttendanceRecordModel.find({ studentId }).lean(),
+      AttendanceSessionModel.countDocuments({}),
+    ]);
+    const attendancePct = totalSessions > 0 ? Math.min(100, Math.round((records.length / totalSessions) * 100)) : 0;
+    if (records.length > 0 && attendancePct >= 75) await tryUnlock("attendance_streak");
 
     const newAchievements = ACHIEVEMENT_CATALOG.filter((a) => newlyUnlocked.includes(a.id));
     res.json({ evaluated: true, newlyUnlocked: newAchievements, totalUnlocked: unlockedIds.size });

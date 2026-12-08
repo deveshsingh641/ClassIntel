@@ -12,9 +12,14 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const { login, user } = useAuth();
+  const { login } = useAuth();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+
+  const fillDemoCredentials = (demoEmail: string, demoPassword: string) => {
+    setEmail(demoEmail);
+    setPassword(demoPassword);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,17 +39,23 @@ export default function Login() {
         title: "Welcome back!",
         description: "You have successfully logged in",
       });
-      
+
       const storedUser = localStorage.getItem("user");
+      let role = "student";
       if (storedUser) {
-        const userData = JSON.parse(storedUser);
-        if (userData.role === "admin") {
-          setLocation("/admin");
-        } else if (userData.role === "teacher") {
-          setLocation("/teacher");
-        } else {
-          setLocation("/student");
+        try {
+          role = JSON.parse(storedUser)?.role || "student";
+        } catch {
+          role = "student";
         }
+      }
+
+      if (role === "admin") {
+        setLocation("/admin");
+      } else if (role === "teacher") {
+        setLocation("/teacher");
+      } else {
+        setLocation("/student");
       }
     } catch (error) {
       toast({
@@ -68,7 +79,7 @@ export default function Login() {
           </div>
           <CardTitle className="text-2xl" data-testid="text-login-title">Welcome Back</CardTitle>
           <CardDescription>
-            Sign in to <span className="font-medium bg-gradient-to-r from-emerald-400 to-green-500 bg-clip-text text-transparent">ClassIntel AI</span>
+            Sign in to <span className="font-medium bg-gradient-to-r from-emerald-600 to-green-600 dark:from-emerald-400 dark:to-green-500 bg-clip-text text-transparent">ClassIntel AI</span>
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -78,7 +89,7 @@ export default function Login() {
               <Input
                 id="email"
                 type="text"
-                placeholder="admin@edu.com or admin"
+                placeholder="admin@edu.com or devesh@college.edu"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 data-testid="input-email"
@@ -113,17 +124,49 @@ export default function Login() {
           </form>
 
           <div className="mt-6 text-center text-sm">
-            <span className="text-muted-foreground">Don't have an account? </span>
+            <span className="text-muted-foreground">Don&apos;t have an account? </span>
             <Link href="/signup" className="text-primary hover:underline" data-testid="link-signup">
               Sign up
             </Link>
           </div>
 
-          <div className="mt-6 p-4 glass rounded-lg">
-            <p className="text-xs text-muted-foreground text-center mb-2 font-semibold">Demo Credentials</p>
-            <div className="space-y-1 text-xs text-center">
-              <p><span className="font-medium">Admin:</span> admin@edu.com / admin123</p>
-              <p><span className="font-medium">Student:</span> alex@student.edu / student123</p>
+          <div className="mt-6 p-4 glass rounded-lg space-y-3">
+            <p className="text-xs text-muted-foreground text-center font-semibold">
+              Quick-Fill Demo Accounts
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs h-8"
+                onClick={() => fillDemoCredentials("devesh@college.edu", "student123")}
+              >
+                Student
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs h-8"
+                onClick={() => fillDemoCredentials("shweta.kaushik@college.edu", "teacher123")}
+              >
+                Teacher
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs h-8"
+                onClick={() => fillDemoCredentials("admin@edu.com", "admin123")}
+              >
+                Admin
+              </Button>
+            </div>
+            <div className="space-y-0.5 text-[11px] text-muted-foreground text-center">
+              <p><span className="font-medium text-foreground">Student:</span> devesh@college.edu / student123</p>
+              <p><span className="font-medium text-foreground">Teacher:</span> shweta.kaushik@college.edu / teacher123</p>
+              <p><span className="font-medium text-foreground">Admin:</span> admin@edu.com / admin123</p>
             </div>
           </div>
         </CardContent>

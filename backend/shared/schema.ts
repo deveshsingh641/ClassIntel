@@ -48,6 +48,7 @@ const feedbackSchema = new Schema(
     studentId: { type: String, ref: "User", required: true },
     studentName: { type: String, required: true },
     isAnonymous: { type: Boolean, default: false },
+    isQrFeedback: { type: Boolean, default: false },
     rating: { type: Number, required: true },
     comment: { type: String },
     subject: { type: String },
@@ -58,6 +59,8 @@ const feedbackSchema = new Schema(
   { collection: "feedback" },
 );
 feedbackSchema.index({ teacherId: 1, studentId: 1 }, { unique: true });
+feedbackSchema.index({ teacherId: 1, createdAt: -1 });
+feedbackSchema.index({ studentId: 1, createdAt: -1 });
 
 const feedbackFlagSchema = new Schema(
   {
@@ -70,30 +73,7 @@ const feedbackFlagSchema = new Schema(
   },
   { collection: "feedback_flags" },
 );
-
-const officeSlotSchema = new Schema(
-  {
-    _id: stringId,
-    teacherId: { type: String, ref: "Teacher", required: true },
-    startTime: { type: Date, required: true },
-    endTime: { type: Date, required: true },
-    status: { type: String, default: "open" },
-    createdAt: { type: Date, default: Date.now },
-  },
-  { collection: "office_slots" },
-);
-
-const officeBookingSchema = new Schema(
-  {
-    _id: stringId,
-    slotId: { type: String, ref: "OfficeSlot", required: true },
-    studentId: { type: String, ref: "User", required: true },
-    status: { type: String, default: "booked" },
-    createdAt: { type: Date, default: Date.now },
-  },
-  { collection: "office_bookings" },
-);
-officeBookingSchema.index({ slotId: 1 }, { unique: true });
+feedbackFlagSchema.index({ feedbackId: 1, userId: 1 }, { unique: true });
 
 const replySchema = new Schema(
   {
@@ -133,17 +113,6 @@ const teacherSummarySchema = new Schema(
   { collection: "teacher_summaries" },
 );
 
-const chatHistorySchema = new Schema(
-  {
-    _id: stringId,
-    userId: { type: String, ref: "User" },
-    message: { type: String, required: true },
-    response: { type: String, required: true },
-    createdAt: { type: Date, default: Date.now },
-  },
-  { collection: "chat_history" },
-);
-
 const favoriteSchema = new Schema(
   {
     _id: stringId,
@@ -169,33 +138,8 @@ const doubtSchema = new Schema(
   },
   { collection: "doubts" },
 );
-
-const studyGroupMemberSchema = new Schema(
-  {
-    id: { type: String, required: true },
-    name: { type: String, required: true },
-    joinedAt: { type: Date, default: Date.now },
-  },
-  { _id: false },
-);
-
-const studyGroupSchema = new Schema(
-  {
-    _id: stringId,
-    name: { type: String, required: true },
-    description: { type: String, default: "" },
-    subject: { type: String, required: true },
-    creatorId: { type: String, ref: "User", required: true },
-    creatorName: { type: String, required: true },
-    members: { type: [studyGroupMemberSchema], default: [] },
-    maxMembers: { type: Number, default: 10 },
-    isPrivate: { type: Boolean, default: false },
-    tags: { type: [String], default: [] },
-    createdAt: { type: Date, default: Date.now },
-    lastActivity: { type: Date },
-  },
-  { collection: "study_groups" },
-);
+doubtSchema.index({ teacherId: 1, createdAt: -1 });
+doubtSchema.index({ studentId: 1, createdAt: -1 });
 
 const studentAchievementClaimSchema = new Schema(
   {
@@ -257,15 +201,11 @@ export const UserModel = model("User", userSchema);
 export const TeacherModel = model("Teacher", teacherSchema);
 export const FeedbackModel = model("Feedback", feedbackSchema);
 export const FeedbackFlagModel = model("FeedbackFlag", feedbackFlagSchema);
-export const OfficeSlotModel = model("OfficeSlot", officeSlotSchema);
-export const OfficeBookingModel = model("OfficeBooking", officeBookingSchema);
 export const ReplyModel = model("Reply", replySchema);
 export const FeedbackAnalysisModel = model("FeedbackAnalysis", feedbackAnalysisSchema);
 export const TeacherSummaryModel = model("TeacherSummary", teacherSummarySchema);
-export const ChatHistoryModel = model("ChatHistory", chatHistorySchema);
 export const FavoriteModel = model("Favorite", favoriteSchema);
 export const DoubtModel = model("Doubt", doubtSchema);
-export const StudyGroupModel = model("StudyGroup", studyGroupSchema);
 export const StudentAchievementClaimModel = model("StudentAchievementClaim", studentAchievementClaimSchema);
 export const ActionItemModel = model("ActionItem", actionItemSchema);
 export const WeeklyDigestModel = model("WeeklyDigest", weeklyDigestSchema);
@@ -345,6 +285,8 @@ const alertSchema = new Schema(
     message: { type: String, required: true },
     data: { type: String, default: "{}" },
     isRead: { type: Boolean, default: false },
+    isResolved: { type: Boolean, default: false },
+    resolvedAt: { type: Date },
     createdAt: { type: Date, default: Date.now },
   },
   { collection: "ai_alerts" },
@@ -356,32 +298,24 @@ export const AISuggestionModel = model("AISuggestion", aiSuggestionSchema);
 export const SentimentSnapshotModel = model("SentimentSnapshot", sentimentSnapshotSchema);
 export const AlertModel = model("Alert", alertSchema);
 
-// Module 1: Face Recognition Attendance
-const passcodeRegistrationSchema = new Schema(
-  {
-    _id: stringId,
-    userId: { type: String, ref: "User", required: true },
-    passcode: { type: String, required: true },
-    registeredAt: { type: Date, default: Date.now },
-  },
-  { collection: "passcode_registrations" },
-);
-passcodeRegistrationSchema.index({ userId: 1 }, { unique: true });
-
+// Attendance Schemas
 const attendanceSessionSchema = new Schema(
   {
     _id: stringId,
     teacherId: { type: String, ref: "Teacher", required: true },
+    teacherName: { type: String },
     subject: { type: String, required: true },
     date: { type: Date, required: true },
     startTime: { type: Date, required: true },
     endTime: { type: Date },
+    durationMinutes: { type: Number, default: 60 },
     code: { type: String },
     status: { type: String, enum: ["active", "closed"], default: "active" },
     createdAt: { type: Date, default: Date.now },
   },
   { collection: "attendance_sessions" },
 );
+attendanceSessionSchema.index({ teacherId: 1, date: -1 });
 
 const attendanceRecordSchema = new Schema(
   {
@@ -397,13 +331,12 @@ const attendanceRecordSchema = new Schema(
   { collection: "attendance_records" },
 );
 attendanceRecordSchema.index({ sessionId: 1, studentId: 1 }, { unique: true });
+attendanceRecordSchema.index({ studentId: 1 });
 
-export const PasscodeRegistrationModel = model("PasscodeRegistration", passcodeRegistrationSchema);
 export const AttendanceSessionModel = model("AttendanceSession", attendanceSessionSchema);
 export const AttendanceRecordModel = model("AttendanceRecord", attendanceRecordSchema);
 
-// Module 2: Lecture Summarizer
-
+// Lecture Summary Schema
 const lectureSummarySchema = new Schema(
   {
     _id: stringId,
@@ -422,8 +355,7 @@ const lectureSummarySchema = new Schema(
 
 export const LectureSummaryModel = model("LectureSummary", lectureSummarySchema);
 
-// Module 3: Quiz + Cheating Detection
-
+// Quiz Schemas
 const quizSchema = new Schema(
   {
     _id: stringId,
@@ -437,6 +369,7 @@ const quizSchema = new Schema(
   },
   { collection: "quizzes" },
 );
+quizSchema.index({ teacherId: 1, createdAt: -1 });
 
 const quizAttemptSchema = new Schema(
   {
@@ -466,8 +399,7 @@ quizAttemptSchema.index({ quizId: 1, studentId: 1 }, { unique: true });
 export const QuizModel = model("Quiz", quizSchema);
 export const QuizAttemptModel = model("QuizAttempt", quizAttemptSchema);
 
-// Module 4: Predictive Performance
-
+// Student Performance Schema
 const studentPerformanceSchema = new Schema(
   {
     _id: stringId,
@@ -492,8 +424,7 @@ studentPerformanceSchema.index({ studentId: 1 }, { unique: true });
 
 export const StudentPerformanceModel = model("StudentPerformance", studentPerformanceSchema);
 
-// Module 5: RAG Chatbot
-
+// Course Document & RAG Schemas
 const courseDocumentSchema = new Schema(
   {
     _id: stringId,
@@ -555,6 +486,7 @@ export type InsertFeedback = {
   studentId: string;
   studentName: string;
   isAnonymous?: boolean;
+  isQrFeedback?: boolean;
   rating: number;
   comment?: string | null;
   subject?: string | null;
@@ -571,7 +503,6 @@ export type InsertReply = {
 
 export type FeedbackAnalysis = InferSchemaType<typeof feedbackAnalysisSchema> & { id: string };
 export type TeacherSummary = InferSchemaType<typeof teacherSummarySchema> & { id: string };
-export type ChatHistory = InferSchemaType<typeof chatHistorySchema> & { id: string };
 
 export type Favorite = InferSchemaType<typeof favoriteSchema> & { id: string };
 export type InsertFavorite = {
@@ -587,7 +518,6 @@ export type InsertDoubt = {
   question: string;
 };
 
-export type StudyGroup = InferSchemaType<typeof studyGroupSchema> & { id: string };
 export type StudentAchievementClaim = InferSchemaType<typeof studentAchievementClaimSchema> & { id: string };
 
 export type ActionItem = InferSchemaType<typeof actionItemSchema> & { id: string };
@@ -602,11 +532,11 @@ export type AlertDoc = InferSchemaType<typeof alertSchema> & { id: string };
 
 // Validation Schemas
 export const signupSchema = z.object({
-  name: z.string().min(1),
-  email: z.string().email(),
-  password: z.string().min(6),
-  role: z.enum(["student", "teacher"]).optional(),
-  department: z.string().optional(),
+  name: z.string().trim().min(1, "Name is required"),
+  email: z.string().trim().toLowerCase().email("Valid email is required"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
+  role: z.enum(["student"]).optional(),
+  department: z.string().trim().optional(),
 });
 
 export const loginSchema = z.object({
@@ -648,8 +578,8 @@ export const insertReplySchema = z.object({
 export const insertFeedbackSchema = z.object({
   teacherId: z.string().min(1),
   isAnonymous: z.boolean().optional(),
-  // Accept numeric strings from forms and coerce them to numbers
-  rating: z.coerce.number().min(1).max(5),
+  // Accept numeric strings from forms and coerce them to finite integers 1-5
+  rating: z.coerce.number().int().min(1).max(5),
   comment: z.string().optional().nullable(),
   subject: z.string().optional().nullable(),
 });
@@ -660,7 +590,6 @@ export const insertDoubtSchema = z.object({
 
 // New Module Types
 
-export type PasscodeRegistrationDoc = InferSchemaType<typeof passcodeRegistrationSchema> & { id: string };
 export type AttendanceSessionDoc = InferSchemaType<typeof attendanceSessionSchema> & { id: string };
 export type AttendanceRecordDoc = InferSchemaType<typeof attendanceRecordSchema> & { id: string };
 export type LectureSummaryDoc = InferSchemaType<typeof lectureSummarySchema> & { id: string };
@@ -672,27 +601,28 @@ export type RagChatDoc = InferSchemaType<typeof ragChatSchema> & { id: string };
 
 // Validation schemas for new modules
 export const createQuizSchema = z.object({
-  title: z.string().min(1),
-  subject: z.string().min(1),
+  title: z.string().trim().min(1, "Title is required"),
+  subject: z.string().trim().min(1, "Subject is required"),
   questions: z.array(z.object({
-    question: z.string().min(1),
-    options: z.array(z.string()).min(2),
-    correctAnswer: z.number().min(0),
-    points: z.number().min(1).default(10),
-  })).min(1),
-  duration: z.number().min(1).max(180),
+    question: z.string().trim().min(1, "Question text is required"),
+    options: z.array(z.string().trim().min(1)).min(2, "At least 2 options are required"),
+    correctAnswer: z.number().int().min(0),
+    points: z.number().int().min(1).default(10),
+  }).refine((q) => q.correctAnswer < q.options.length, {
+    message: "correctAnswer index must be within options range",
+  })).min(1, "At least 1 question is required"),
+  duration: z.number().int().min(1).max(180),
 });
 
 export const submitQuizSchema = z.object({
-  answers: z.array(z.number()),
-  tabSwitches: z.number().default(0),
-  copyPasteAttempts: z.number().default(0),
-  rightClickAttempts: z.number().default(0),
-  suspiciousTimePatterns: z.number().default(0),
+  answers: z.array(z.number().int()),
+  tabSwitches: z.number().int().min(0).default(0),
+  copyPasteAttempts: z.number().int().min(0).default(0),
+  rightClickAttempts: z.number().int().min(0).default(0),
+  suspiciousTimePatterns: z.number().int().min(0).default(0),
 });
 
-// ─── New Feature Schemas ───────────────────────────────────────────────────────
-
+// Announcements, Assignments & Audit Logs
 const announcementSchema = new Schema(
   {
     _id: stringId,
@@ -707,6 +637,7 @@ const announcementSchema = new Schema(
   },
   { collection: "announcements" },
 );
+announcementSchema.index({ teacherId: 1, createdAt: -1 });
 
 const assignmentSchema = new Schema(
   {
@@ -723,6 +654,7 @@ const assignmentSchema = new Schema(
   },
   { collection: "assignments" },
 );
+assignmentSchema.index({ teacherId: 1, dueDate: 1 });
 
 const assignmentSubmissionSchema = new Schema(
   {
@@ -755,6 +687,7 @@ const auditLogSchema = new Schema(
   },
   { collection: "audit_logs" },
 );
+auditLogSchema.index({ createdAt: -1 });
 
 export const AnnouncementModel = model("Announcement", announcementSchema);
 export const AssignmentModel = model("Assignment", assignmentSchema);

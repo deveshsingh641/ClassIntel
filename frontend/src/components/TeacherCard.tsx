@@ -47,7 +47,7 @@ export function TeacherCard({ teacher, onGiveFeedback, hasGivenFeedback = false,
               <h3 className="font-semibold leading-none" data-testid={`text-teacher-name-${teacher.id}`}>
                 {teacher.name}
               </h3>
-              <Badge variant="secondary" className="text-xs">
+              <Badge variant="secondary" className="text-xs mt-1">
                 {teacher.department}
               </Badge>
             </div>
@@ -101,6 +101,7 @@ export function TeacherCard({ teacher, onGiveFeedback, hasGivenFeedback = false,
           size="icon"
           onClick={() => navigate(`/teacher/${teacher.id}`)}
           className="hover:bg-accent transition-colors"
+          aria-label={`View ${teacher.name}'s profile`}
           title="View teacher profile"
         >
           <ArrowRight className="h-4 w-4" />

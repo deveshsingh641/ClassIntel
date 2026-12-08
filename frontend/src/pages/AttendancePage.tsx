@@ -9,8 +9,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { getApiBaseUrl } from "@/lib/queryClient";
 import {
-  CheckCircle, XCircle, Users, Calendar,
-  Clock, Shield, AlertTriangle, Key, UserCheck,
+  CheckCircle, Users, Calendar,
+  Clock, AlertTriangle, Key, UserCheck,
   BarChart3, Eye
 } from "lucide-react";
 
@@ -35,20 +35,7 @@ export default function AttendancePage() {
 function StudentAttendance() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [passcode, setPasscode] = useState("");
   const [sessionCodes, setSessionCodes] = useState<Record<string, string>>({});
-
-  const { data: passcodeStatus, isLoading: passcodeLoading } = useQuery({
-    queryKey: ["/api/attendance/passcode-status"],
-    queryFn: async () => {
-      const res = await fetch(`${API}/api/attendance/passcode-status`, { headers: getHeaders() });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: res.statusText }));
-        throw new Error(err.error || "Failed to check passcode status");
-      }
-      return res.json();
-    },
-  });
 
   const { data: mySummary, isLoading: summaryLoading } = useQuery({
     queryKey: ["/api/attendance/my-summary"],
@@ -76,26 +63,6 @@ function StudentAttendance() {
 
   const sessions = Array.isArray(sessionsRaw) ? sessionsRaw : [];
 
-  const registerPasscodeMutation = useMutation({
-    mutationFn: async (codeValue: string) => {
-      const res = await fetch(`${API}/api/attendance/register-passcode`, {
-        method: "POST",
-        headers: getHeaders(),
-        body: JSON.stringify({ passcode: codeValue }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error);
-      return res.json();
-    },
-    onSuccess: () => {
-      toast({ title: "Passcode Registered", description: "Your secondary check-in passcode has been registered." });
-      queryClient.invalidateQueries({ queryKey: ["/api/attendance/passcode-status"] });
-      setPasscode("");
-    },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
   const markAttendanceMutation = useMutation({
     mutationFn: async ({ sessionId, code }: { sessionId: string; code: string }) => {
       const res = await fetch(`${API}/api/attendance/mark`, {
@@ -103,24 +70,26 @@ function StudentAttendance() {
         headers: getHeaders(),
         body: JSON.stringify({ sessionId, code }),
       });
-      if (!res.ok) throw new Error((await res.json()).error);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: "Failed to mark attendance" }));
+        throw new Error(err.error || "Failed to mark attendance");
+      }
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       toast({ title: "Attendance Marked!", description: "Your attendance has been recorded." });
       queryClient.invalidateQueries({ queryKey: ["/api/attendance/my-summary"] });
-      setSessionCodes({});
+      queryClient.invalidateQueries({ queryKey: ["/api/attendance/sessions"] });
+      setSessionCodes((prev) => {
+        const next = { ...prev };
+        delete next[variables.sessionId];
+        return next;
+      });
     },
     onError: (err: Error) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
-
-  const handleRegisterPasscode = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!passcode.trim()) return;
-    registerPasscodeMutation.mutate(passcode);
-  };
 
   const handleMarkAttendance = (sessionId: string) => {
     const code = sessionCodes[sessionId] || "";
@@ -186,47 +155,10 @@ function StudentAttendance() {
         </Card>
       </div>
 
-      {/* Passcode Configuration */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Shield className="h-5 w-5 text-primary" />
-            Student PIN Registration
-          </CardTitle>
-          <CardDescription>
-            Configure your secondary verification passcode to verify classroom attendance.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center gap-3">
-            {passcodeLoading ? (
-              <Skeleton className="h-6 w-24" />
-            ) : (
-              <Badge variant={passcodeStatus?.registered ? "default" : "destructive"}>
-                {passcodeStatus?.registered ? "PIN Configured ✓" : "PIN Missing"}
-              </Badge>
-            )}
-          </div>
-
-          <form onSubmit={handleRegisterPasscode} className="flex gap-2 max-w-sm">
-            <Input
-              type="password"
-              placeholder="Enter numeric PIN"
-              value={passcode}
-              onChange={(e) => setPasscode(e.target.value)}
-              maxLength={8}
-            />
-            <Button type="submit" disabled={registerPasscodeMutation.isPending}>
-              Register PIN
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-
       {/* Active Sessions - Mark Attendance */}
       <Card className="border-2 border-green-500/35">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-green-600">
+          <CardTitle className="flex items-center gap-2 text-green-600 dark:text-green-400">
             <Clock className="h-5 w-5 animate-pulse" />
             Active Sessions - Verify Check-In
           </CardTitle>
@@ -244,35 +176,45 @@ function StudentAttendance() {
             <p className="text-muted-foreground text-center py-6">No active attendance sessions found.</p>
           ) : (
             <div className="space-y-4">
-              {activeSessions.map((session: any) => (
-                <div key={session._id || session.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-lg bg-green-50 dark:bg-green-500/10 border gap-4">
-                  <div>
-                    <p className="font-semibold text-lg">{session.subject}</p>
-                    <p className="text-sm text-muted-foreground">
-                      Started by {session.teacherName || "Teacher"} at {new Date(session.startTime).toLocaleTimeString()}
-                    </p>
+              {activeSessions.map((session: any) => {
+                const sid = session._id || session.id;
+                const alreadyMarked = Boolean(session.alreadyMarked);
+                return (
+                  <div key={sid} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-lg bg-green-50 dark:bg-green-500/10 border gap-4">
+                    <div>
+                      <p className="font-semibold text-lg">{session.subject}</p>
+                      <p className="text-sm text-muted-foreground">
+                        Started by {session.teacherName || "Teacher"} at {new Date(session.startTime).toLocaleTimeString()}
+                      </p>
+                    </div>
+                    {alreadyMarked ? (
+                      <Badge className="bg-emerald-600 text-white gap-1.5 py-1.5 px-3 self-start sm:self-center">
+                        <CheckCircle className="h-3.5 w-3.5" /> Checked In
+                      </Badge>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          placeholder="6-digit code"
+                          className="w-32 text-center font-mono tracking-widest"
+                          maxLength={6}
+                          value={sessionCodes[sid] || ""}
+                          onChange={(e) => setSessionCodes({
+                            ...sessionCodes,
+                            [sid]: e.target.value
+                          })}
+                        />
+                        <Button
+                          onClick={() => handleMarkAttendance(sid)}
+                          disabled={markAttendanceMutation.isPending}
+                          className="gap-2"
+                        >
+                          <UserCheck className="h-4 w-4" /> Check In
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      placeholder="6-digit code"
-                      className="w-32 text-center font-mono tracking-widest"
-                      maxLength={6}
-                      value={sessionCodes[session._id || session.id] || ""}
-                      onChange={(e) => setSessionCodes({
-                        ...sessionCodes,
-                        [session._id || session.id]: e.target.value
-                      })}
-                    />
-                    <Button
-                      onClick={() => handleMarkAttendance(session._id || session.id)}
-                      disabled={markAttendanceMutation.isPending}
-                      className="gap-2"
-                    >
-                      <UserCheck className="h-4 w-4" /> Check In
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>
@@ -343,12 +285,18 @@ function TeacherAttendance() {
         method: "PATCH",
         headers: getHeaders(),
       });
-      if (!res.ok) throw new Error((await res.json()).error);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: "Failed to close session" }));
+        throw new Error(err.error || "Failed to close session");
+      }
       return res.json();
     },
     onSuccess: () => {
       toast({ title: "Session Closed" });
       queryClient.invalidateQueries({ queryKey: ["/api/attendance/sessions"] });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
 
@@ -372,7 +320,7 @@ function TeacherAttendance() {
           <CardDescription>Generate a new session with a 6-digit code for students to enter.</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <Input
               placeholder="Enter subject (e.g., Data Structures)"
               value={subject}

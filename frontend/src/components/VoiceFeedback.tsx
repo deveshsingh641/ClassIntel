@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Mic, MicOff, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,20 @@ export function VoiceFeedback({ onTranscript, disabled }: VoiceFeedbackProps) {
   const [transcript, setTranscript] = useState("");
   const [interimText, setInterimText] = useState("");
   const recognitionRef = useRef<any>(null);
+  const onTranscriptRef = useRef(onTranscript);
+  onTranscriptRef.current = onTranscript;
+
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
 
   const startRecording = () => {
     const SpeechRecognition =
@@ -42,12 +56,9 @@ export function VoiceFeedback({ onTranscript, disabled }: VoiceFeedbackProps) {
         }
       }
 
-      if (final) {
-        setTranscript((prev) => {
-          const newText = (prev + " " + final).trim();
-          onTranscript(newText);
-          return newText;
-        });
+      if (final.trim()) {
+        setTranscript((prev) => (prev + " " + final.trim()).trim());
+        onTranscriptRef.current(final.trim());
       }
       setInterimText(interim);
     };

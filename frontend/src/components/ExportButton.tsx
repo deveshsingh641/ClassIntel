@@ -16,6 +16,19 @@ interface ExportButtonProps {
   filename?: string;
 }
 
+function escapeHtml(raw: unknown): string {
+  return String(raw ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeCsvCell(raw: unknown): string {
+  return `"${String(raw ?? "").replace(/"/g, '""')}"`;
+}
+
 export function ExportButton({ data, type, filename }: ExportButtonProps) {
   const [isExporting, setIsExporting] = useState(false);
   const { toast } = useToast();
@@ -50,7 +63,7 @@ export function ExportButton({ data, type, filename }: ExportButtonProps) {
         ]);
       }
 
-      csvContent = [headers.join(","), ...rows.map((row) => row.map((cell) => `"${cell}"`).join(","))].join("\n");
+      csvContent = [headers.join(","), ...rows.map((row) => row.map(escapeCsvCell).join(","))].join("\n");
 
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
       const link = document.createElement("a");
@@ -61,6 +74,7 @@ export function ExportButton({ data, type, filename }: ExportButtonProps) {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      URL.revokeObjectURL(url);
 
       toast({
         title: "Export successful!",
@@ -80,11 +94,11 @@ export function ExportButton({ data, type, filename }: ExportButtonProps) {
   const exportToPDF = () => {
     setIsExporting(true);
     try {
-      // Create a simple HTML table for PDF
+      const safeTitle = escapeHtml(filename || type.charAt(0).toUpperCase() + type.slice(1));
       let htmlContent = `
         <html>
           <head>
-            <title>${filename || type} Report</title>
+            <title>${safeTitle} Report</title>
             <style>
               body { font-family: Arial, sans-serif; padding: 20px; }
               table { width: 100%; border-collapse: collapse; margin-top: 20px; }
@@ -94,8 +108,8 @@ export function ExportButton({ data, type, filename }: ExportButtonProps) {
             </style>
           </head>
           <body>
-            <h1>${filename || type.charAt(0).toUpperCase() + type.slice(1)} Report</h1>
-            <p>Generated on: ${new Date().toLocaleString()}</p>
+            <h1>${safeTitle} Report</h1>
+            <p>Generated on: ${escapeHtml(new Date().toLocaleString())}</p>
             <table>
       `;
 
@@ -113,11 +127,11 @@ export function ExportButton({ data, type, filename }: ExportButtonProps) {
         teachers.forEach((t) => {
           htmlContent += `
             <tr>
-              <td>${t.name}</td>
-              <td>${t.department || ""}</td>
-              <td>${t.subject || ""}</td>
-              <td>${(t.averageRating || 0).toFixed(2)}</td>
-              <td>${t.totalFeedback || 0}</td>
+              <td>${escapeHtml(t.name)}</td>
+              <td>${escapeHtml(t.department || "")}</td>
+              <td>${escapeHtml(t.subject || "")}</td>
+              <td>${escapeHtml((t.averageRating || 0).toFixed(2))}</td>
+              <td>${escapeHtml(t.totalFeedback || 0)}</td>
             </tr>
           `;
         });
@@ -135,11 +149,11 @@ export function ExportButton({ data, type, filename }: ExportButtonProps) {
         feedback.forEach((f) => {
           htmlContent += `
             <tr>
-              <td>${f.studentName}</td>
-              <td>${f.rating}</td>
-              <td>${(f.comment || "").substring(0, 100)}</td>
-              <td>${f.subject || ""}</td>
-              <td>${f.createdAt ? new Date(f.createdAt).toLocaleDateString() : ""}</td>
+              <td>${escapeHtml(f.studentName)}</td>
+              <td>${escapeHtml(f.rating)}</td>
+              <td>${escapeHtml((f.comment || "").substring(0, 100))}</td>
+              <td>${escapeHtml(f.subject || "")}</td>
+              <td>${escapeHtml(f.createdAt ? new Date(f.createdAt).toLocaleDateString() : "")}</td>
             </tr>
           `;
         });
@@ -152,11 +166,17 @@ export function ExportButton({ data, type, filename }: ExportButtonProps) {
       `;
 
       const printWindow = window.open("", "_blank");
-      if (printWindow) {
-        printWindow.document.write(htmlContent);
-        printWindow.document.close();
-        printWindow.print();
+      if (!printWindow) {
+        toast({
+          title: "Pop-up blocked",
+          description: "Please allow pop-ups in your browser to print or save as PDF.",
+          variant: "destructive",
+        });
+        return;
       }
+      printWindow.document.write(htmlContent);
+      printWindow.document.close();
+      printWindow.print();
 
       toast({
         title: "PDF generated!",

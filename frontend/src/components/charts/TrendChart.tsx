@@ -13,9 +13,25 @@ interface TrendChartProps {
   description?: string;
 }
 
+const tooltipStyle = {
+  backgroundColor: "hsl(var(--popover))",
+  borderColor: "hsl(var(--border))",
+  color: "hsl(var(--popover-foreground))",
+  borderRadius: "8px",
+};
+
+function formatDateLabel(ymd: string): string {
+  const parts = ymd.split("-").map(Number);
+  if (parts.length === 3 && parts.every(Number.isFinite)) {
+    return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  }
+  const d = new Date(ymd);
+  return isNaN(d.getTime()) ? ymd : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
 export function TrendChart({ data, title = "Feedback Trends", description }: TrendChartProps) {
   const chartData = data.map(item => ({
-    date: new Date(item.date).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+    date: formatDateLabel(item.date),
     "Feedback Count": item.count,
     "Average Rating": Number(item.avgRating.toFixed(2)),
   }));
@@ -30,11 +46,11 @@ export function TrendChart({ data, title = "Feedback Trends", description }: Tre
         {chartData.length > 0 ? (
           <ResponsiveContainer width="100%" height={300}>
             <LineChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="date" />
-              <YAxis yAxisId="left" />
-              <YAxis yAxisId="right" orientation="right" />
-              <Tooltip />
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="date" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+              <YAxis yAxisId="left" allowDecimals={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+              <YAxis yAxisId="right" orientation="right" domain={[0, 5]} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+              <Tooltip contentStyle={tooltipStyle} />
               <Legend />
               <Line
                 yAxisId="left"

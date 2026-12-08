@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import crypto from "crypto";
 import { storage } from "../storage";
-import { signupSchema, loginSchema } from "@shared/schema";
+import { signupSchema, loginSchema, UserModel } from "@shared/schema";
 import {
   authenticateToken,
   requireRole,
@@ -23,15 +23,18 @@ const router = Router();
 router.post("/auth/signup", authRateLimiter, async (req, res) => {
   try {
     const data = signupSchema.parse(req.body);
+    const normalizedEmail = data.email.trim().toLowerCase();
     
-    const existingUser = await storage.getUserByEmail(data.email);
+    const existingUser = await storage.getUserByEmail(normalizedEmail);
     if (existingUser) {
       return res.status(400).json({ error: "Email already registered" });
     }
 
     const user = await storage.createUser({
       ...data,
-      username: data.email.split("@")[0],
+      email: normalizedEmail,
+      role: "student",
+      username: normalizedEmail.split("@")[0],
     });
 
     const jti = crypto.randomUUID();
@@ -68,16 +71,25 @@ router.post("/auth/signup", authRateLimiter, async (req, res) => {
 router.post("/auth/login", authRateLimiter, async (req, res) => {
   try {
     const data = loginSchema.parse(req.body);
+    const identifier = data.email.trim();
     
-    const user = (await storage.getUserByEmail(data.email)) || (await storage.getUserByUsername(data.email));
+    const user =
+      (await storage.getUserByEmail(identifier.toLowerCase())) ||
+      (await storage.getUserByUsername(identifier));
     if (!user) {
       return res.status(401).json({ error: "Invalid email or password" });
+    }
+
+    if ((user as any).status && (user as any).status !== "active") {
+      return res.status(403).json({ error: "Your account has been suspended or deactivated" });
     }
 
     const validPassword = await bcrypt.compare(data.password, user.password);
     if (!validPassword) {
       return res.status(401).json({ error: "Invalid email or password" });
     }
+
+    await UserModel.updateOne({ _id: user.id }, { $set: { lastLogin: new Date() } }).catch(() => {});
 
     const jti = crypto.randomUUID();
     const token = jwt.sign(
@@ -180,21 +192,23 @@ router.post("/admin/students/bulk-import", authenticateToken, requireRole("admin
         .pipe(csv())
         .on('data', (row) => {
           try {
-            if (!row.name || !row.email) {
+            const email = typeof row.email === "string" ? row.email.trim().toLowerCase() : "";
+            const name = typeof row.name === "string" ? row.name.trim() : "";
+            if (!name || !email) {
               errors.push(`Row with email ${row.email || 'unknown'} missing name or email`);
               return;
             }
 
             const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            if (!emailRegex.test(row.email)) {
-              errors.push(`Invalid email format: ${row.email}`);
+            if (!emailRegex.test(email)) {
+              errors.push(`Invalid email format: ${email}`);
               return;
             }
 
             students.push({
-              name: row.name.trim(),
-              email: row.email.trim().toLowerCase(),
-              username: row.email.trim().toLowerCase().split("@")[0],
+              name,
+              email,
+              username: email.split("@")[0],
               password: row.password?.trim() || "student123",
               department: row.department?.trim() || undefined,
               role: "student",
@@ -262,71 +276,5 @@ router.post("/admin/students/bulk-import", authenticateToken, requireRole("admin
   }
 });
 
-
-router.post("/office/slots", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
-  try {
-    const teacherRow =
-      (await storage.getTeacher(req.user!.id)) ||
-      (await storage.getTeacherByName(req.user!.name)) ||
-      (await storage.getTeacherByLooseName(req.user!.name));
-    if (!teacherRow) {
-      return res.status(404).json({ error: "No teacher profile linked to your account" });
-    }
-    const { startTime, endTime } = req.body as { startTime?: string; endTime?: string };
-    if (!startTime || !endTime) {
-      return res.status(400).json({ error: "startTime and endTime are required" });
-    }
-    const start = new Date(startTime);
-    const end = new Date(endTime);
-    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) {
-      return res.status(400).json({ error: "Invalid time range" });
-    }
-    const slot = await storage.createOfficeSlot({ teacherId: teacherRow.id, startTime: start, endTime: end });
-    res.status(201).json(slot);
-  } catch (error) {
-    console.error("Create office slot error:", error);
-    res.status(500).json({ error: "Failed to create slot" });
-  }
-});
-
-router.get("/office/slots/:teacherId", async (req, res) => {
-  try {
-    const slots = await storage.listOfficeSlots(req.params.teacherId);
-    res.json(slots);
-  } catch (error) {
-    console.error("List slots error:", error);
-    res.status(500).json({ error: "Failed to list slots" });
-  }
-});
-
-router.post("/office/slots/:slotId/book", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
-  try {
-    const booking = await storage.bookOfficeSlot(req.params.slotId, req.user!.id);
-    res.status(201).json(booking);
-  } catch (error) {
-    console.error("Book slot error:", error);
-    res.status(400).json({ error: error instanceof Error ? error.message : "Failed to book slot" });
-  }
-});
-
-router.get("/office/bookings/my", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
-  try {
-    const bookings = await storage.listMyBookings(req.user!.id);
-    res.json(bookings);
-  } catch (error) {
-    console.error("List my bookings error:", error);
-    res.status(500).json({ error: "Failed to list bookings" });
-  }
-});
-
-router.post("/office/bookings/:bookingId/cancel", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
-  try {
-    await storage.cancelBooking(req.params.bookingId, req.user!.id);
-    res.json({ ok: true });
-  } catch (error) {
-    console.error("Cancel booking error:", error);
-    res.status(400).json({ error: error instanceof Error ? error.message : "Failed to cancel booking" });
-  }
-});
 
 export default router;

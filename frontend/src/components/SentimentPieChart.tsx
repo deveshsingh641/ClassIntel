@@ -93,18 +93,18 @@ export function SentimentPieChart({ data, isLoading }: SentimentPieChartProps) {
       <CardContent>
         <div className="flex flex-col lg:flex-row items-center gap-6">
           {/* Pie Chart */}
-          <div className="w-full lg:w-1/2 h-64">
+          <div className="w-full lg:w-1/2 h-72">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={chartData}
                   cx="50%"
-                  cy="50%"
-                  innerRadius={50}
-                  outerRadius={90}
+                  cy="45%"
+                  innerRadius={45}
+                  outerRadius={72}
                   paddingAngle={3}
                   dataKey="value"
-                  label={({ name, percent }) => `${name} ${percent}%`}
+                  label={({ name, percent }) => `${name} ${Math.round((percent ?? 0) * 100)}%`}
                   labelLine={false}
                 >
                   {chartData.map((entry, idx) => (
@@ -112,6 +112,12 @@ export function SentimentPieChart({ data, isLoading }: SentimentPieChartProps) {
                   ))}
                 </Pie>
                 <Tooltip
+                  contentStyle={{
+                    backgroundColor: "hsl(var(--popover))",
+                    borderColor: "hsl(var(--border))",
+                    color: "hsl(var(--popover-foreground))",
+                    borderRadius: "8px",
+                  }}
                   formatter={(value: number, name: string) => [`${value} feedback(s)`, name]}
                 />
                 <Legend />

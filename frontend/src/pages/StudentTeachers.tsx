@@ -1,24 +1,33 @@
 import { useState, useMemo, useEffect } from "react";
+import { Link } from "wouter";
 import { TeacherCard } from "@/components/TeacherCard";
 import { FeedbackForm } from "@/components/FeedbackForm";
 import { Confetti } from "@/components/Confetti";
 import { ExportButton } from "@/components/ExportButton";
 import { AdvancedSearch, type SearchFilters } from "@/components/AdvancedSearch";
-import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, keepPreviousData } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Teacher } from "@shared/schema";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Sparkles } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Sparkles, Star } from "lucide-react";
 
 type TeacherWithId = Teacher & { id: string };
 
+interface TeacherRecommendation {
+  id: string;
+  name: string;
+  department: string;
+  subject: string;
+  averageRating: number;
+  bio?: string;
+}
+
 export default function StudentTeachers() {
-  const { user } = useAuth();
   const { toast } = useToast();
   const [selectedTeacher, setSelectedTeacher] = useState<TeacherWithId | null>(null);
   const [feedbackDialogOpen, setFeedbackDialogOpen] = useState(false);
@@ -61,6 +70,7 @@ export default function StudentTeachers() {
   const {
     data: teachersResult,
     isLoading: teachersLoading,
+    isFetching: teachersFetching,
     error: teachersError,
   } = useQuery<{
     items: TeacherWithId[];
@@ -69,6 +79,7 @@ export default function StudentTeachers() {
     limit: number;
   }>({
     queryKey: [teachersUrl],
+    placeholderData: keepPreviousData,
   });
 
   const { data: submittedTeacherIds = [] } = useQuery<string[]>({
@@ -77,7 +88,7 @@ export default function StudentTeachers() {
 
   const { data: favoriteTeacherIds = [] } = useQuery<string[]>({
     queryKey: ["/api/favorites/my"],
-    staleTime: 0,  // always refetch from DB — prevents UI showing stale favourites
+    staleTime: 0,
   });
 
   const [preferences, setPreferences] = useState("");
@@ -87,7 +98,7 @@ export default function StudentTeachers() {
       const res = await apiRequest("POST", "/api/ai/recommend-teachers", { preferences: prefs });
       const contentType = res.headers.get("content-type") || "";
       if (contentType.includes("application/json")) {
-        return res.json() as Promise<{ recommendations: string[] }>;
+        return res.json() as Promise<{ recommendations: TeacherRecommendation[] }>;
       }
       const text = await res.text();
       throw new Error(text && !text.startsWith("<") ? text : "Recommendations API did not return valid JSON");
@@ -139,6 +150,9 @@ export default function StudentTeachers() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/teachers"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/teachers/search"),
+      });
       queryClient.invalidateQueries({ queryKey: ["/api/feedback/my-submissions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/feedback/my"] });
       queryClient.invalidateQueries({ queryKey: ["/api/activity/recent"] });
@@ -224,29 +238,6 @@ export default function StudentTeachers() {
     feedbackMutation.mutate({ teacherId, rating, comment, anonymous, doubt });
   };
 
-  if (teachersLoading) {
-    return (
-      <div className="min-h-[calc(100vh-4rem)] bg-background">
-        <div className="container px-4 md:px-6 py-8">
-          <div className="mb-8">
-            <Skeleton className="h-9 w-64 mb-2" />
-            <Skeleton className="h-5 w-48" />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-            {[1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-32" />
-            ))}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <Skeleton key={i} className="h-64" />
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   if (teachersError) {
     return (
       <div className="min-h-[calc(100vh-4rem)] bg-background">
@@ -295,7 +286,7 @@ export default function StudentTeachers() {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-primary" />
-                  <p className="text-sm font-medium">Get AI teacher recommendations</p>
+                  <p className="text-sm font-medium">Get Smart Teacher Recommendations</p>
                 </div>
                 <Button
                   size="sm"
@@ -305,56 +296,77 @@ export default function StudentTeachers() {
                     recommendationsMutation.mutate(preferences.trim());
                   }}
                 >
-                  {recommendationsMutation.isPending ? "Thinking..." : "Ask AI"}
+                  {recommendationsMutation.isPending ? "Matching..." : "Find Match"}
                 </Button>
               </div>
               <Textarea
                 value={preferences}
                 onChange={(e) => setPreferences(e.target.value)}
-                placeholder="Describe what kind of teacher you are looking for (subject, style, experience)..."
+                placeholder="Describe what kind of teacher you are looking for (subject, department, topic)..."
                 className="min-h-[60px]"
               />
               {Array.isArray(recommendationsMutation.data?.recommendations) &&
                 recommendationsMutation.data.recommendations.length > 0 && (
-                  <div className="text-xs text-muted-foreground space-y-1">
-                    <p className="font-semibold text-foreground text-sm">Suggested matches</p>
-                    <ul className="list-disc list-inside space-y-1">
-                      {recommendationsMutation.data.recommendations.map((rec, idx) => (
-                        <li key={idx}>{rec}</li>
+                  <div className="space-y-2 pt-1">
+                    <p className="font-semibold text-foreground text-sm">Suggested Matches</p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {recommendationsMutation.data.recommendations.map((rec) => (
+                        <Link key={rec.id} href={`/teacher/${rec.id}`}>
+                          <div className="p-3 rounded-lg border border-border/70 bg-muted/30 hover:border-emerald-500/40 hover:bg-muted/50 transition-colors cursor-pointer space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-sm truncate">{rec.name}</span>
+                              <Badge variant="secondary" className="text-[11px] gap-1 shrink-0">
+                                <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
+                                {(rec.averageRating || 0).toFixed(1)}
+                              </Badge>
+                            </div>
+                            <p className="text-xs text-muted-foreground truncate">
+                              {rec.subject} &bull; {rec.department}
+                            </p>
+                          </div>
+                        </Link>
                       ))}
-                    </ul>
+                    </div>
                   </div>
                 )}
             </CardContent>
           </Card>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {loadedTeachers.map((teacher) => (
-            <TeacherCard
-              key={teacher.id}
-              teacher={{
-                id: teacher.id,
-                name: teacher.name,
-                department: teacher.department,
-                subject: teacher.subject,
-                averageRating: teacher.averageRating || 0,
-                totalFeedback: teacher.totalFeedback || 0,
-                officeHours: teacher.officeHours || "",
-              }}
-              onGiveFeedback={() => handleGiveFeedback(teacher)}
-              hasGivenFeedback={submittedTeacherIds.includes(teacher.id)}
-              isFavorite={favoriteTeacherIds.includes(teacher.id)}
-              onToggleFavorite={() =>
-                favoriteTeacherIds.includes(teacher.id)
-                  ? removeFavoriteMutation.mutate(teacher.id)
-                  : addFavoriteMutation.mutate(teacher.id)
-              }
-            />
-          ))}
-        </div>
+        {(teachersLoading && loadedTeachers.length === 0) ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <Skeleton key={i} className="h-64" />
+            ))}
+          </div>
+        ) : (
+          <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 ${teachersFetching ? "opacity-75 transition-opacity" : ""}`}>
+            {loadedTeachers.map((teacher) => (
+              <TeacherCard
+                key={teacher.id}
+                teacher={{
+                  id: teacher.id,
+                  name: teacher.name,
+                  department: teacher.department,
+                  subject: teacher.subject,
+                  averageRating: teacher.averageRating || 0,
+                  totalFeedback: teacher.totalFeedback || 0,
+                  officeHours: "",
+                }}
+                onGiveFeedback={() => handleGiveFeedback(teacher)}
+                hasGivenFeedback={submittedTeacherIds.includes(teacher.id)}
+                isFavorite={favoriteTeacherIds.includes(teacher.id)}
+                onToggleFavorite={() =>
+                  favoriteTeacherIds.includes(teacher.id)
+                    ? removeFavoriteMutation.mutate(teacher.id)
+                    : addFavoriteMutation.mutate(teacher.id)
+                }
+              />
+            ))}
+          </div>
+        )}
 
-        {loadedTeachers.length === 0 && (
+        {!teachersLoading && loadedTeachers.length === 0 && (
           <div className="text-center py-12">
             <p className="text-muted-foreground" data-testid="text-no-teachers">
               No teachers found matching your criteria.

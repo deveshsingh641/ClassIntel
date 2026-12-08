@@ -12,7 +12,8 @@ import {
 import { apiRequest } from "@/lib/queryClient";
 
 interface RatingPrediction {
-  predictedRating: number;
+  hasEnoughData?: boolean;
+  predictedRating: number | null;
   trend: "improving" | "declining" | "stable";
   confidence: number;
   reasoning: string;
@@ -76,8 +77,15 @@ export function AIPredictiveTrend({ teacherId }: AIPredictiveTrendProps) {
     );
   }
 
-  if (!prediction || prediction.predictedRating === 0) {
-    return null; // Don't show if no prediction available
+  if (!prediction || prediction.hasEnoughData === false || prediction.predictedRating === null || prediction.predictedRating === 0) {
+    return (
+      <Card>
+        <CardContent className="p-4 flex items-center gap-3 text-xs text-muted-foreground">
+          <Brain className="h-4 w-4 text-emerald-500 shrink-0" />
+          <span>{prediction?.reasoning || "Collect at least 2 feedback entries to unlock rating trend predictions."}</span>
+        </CardContent>
+      </Card>
+    );
   }
 
   const config = trendConfig[prediction.trend] || trendConfig.stable;

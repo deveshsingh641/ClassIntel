@@ -6,11 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { getApiBaseUrl } from "@/lib/queryClient";
 import {
   Mic, FileText, BookOpen, Clock,
-  ChevronDown, ChevronUp, Square, Plus, Trash2, Key
+  ChevronDown, ChevronUp, Square, Plus, Trash2
 } from "lucide-react";
 
 const API = getApiBaseUrl();
@@ -58,7 +59,7 @@ export default function LectureSummarizer() {
     };
   }, []);
 
-  const { data: lecturesRaw = [] } = useQuery({
+  const { data: lecturesRaw = [], isLoading: lecturesLoading, isError: lecturesError } = useQuery({
     queryKey: ["/api/lectures"],
     queryFn: async () => {
       const res = await fetch(`${API}/api/lectures`, { headers: getHeaders() });
@@ -94,7 +95,10 @@ export default function LectureSummarizer() {
           flashcards: formattedFlashcards.length > 0 ? formattedFlashcards : undefined,
         }),
       });
-      if (!res.ok) throw new Error((await res.json()).error);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: "Failed to save lecture" }));
+        throw new Error(err.error || "Failed to save lecture");
+      }
       return res.json();
     },
     onSuccess: (data) => {
@@ -131,7 +135,7 @@ export default function LectureSummarizer() {
 
     recognition.onresult = (event: any) => {
       let finalTranscript = "";
-      for (let i = 0; i < event.results.length; i++) {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
         if (event.results[i].isFinal) {
           finalTranscript += event.results[i][0].transcript + " ";
         }
@@ -246,7 +250,7 @@ export default function LectureSummarizer() {
             {/* Speech Recording */}
             <div>
               <label className="text-xs font-semibold text-muted-foreground uppercase block mb-1">Lecture Transcript / Content</label>
-              <div className="flex items-center gap-4 p-3 rounded-lg bg-muted/30 border mb-2">
+              <div className="flex flex-wrap items-center gap-4 p-3 rounded-lg bg-muted/30 border mb-2">
                 {!isRecording ? (
                   <Button onClick={startRecording} className="gap-2 bg-red-600 hover:bg-red-700 text-white">
                     <Mic className="h-4 w-4" /> Record Live Transcript
@@ -359,7 +363,19 @@ export default function LectureSummarizer() {
           {isTeacher ? "Published Lectures" : "Available Lectures"}
         </h2>
 
-        {lectures.length === 0 ? (
+        {lecturesLoading ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-24 rounded-xl" />
+            ))}
+          </div>
+        ) : lecturesError ? (
+          <Card>
+            <CardContent className="py-12 text-center text-destructive">
+              <p>Failed to load lectures. Please refresh and try again.</p>
+            </CardContent>
+          </Card>
+        ) : lectures.length === 0 ? (
           <Card>
             <CardContent className="py-12 text-center text-muted-foreground">
               <FileText className="h-12 w-12 mx-auto mb-3 opacity-55" />
@@ -370,16 +386,18 @@ export default function LectureSummarizer() {
           <div className="space-y-3">
             {lectures.map((lecture: any) => {
               const isExpanded = expandedLecture === (lecture._id || lecture.id);
+              const created = lecture.createdAt ? new Date(lecture.createdAt) : null;
+              const dateText = created && !isNaN(created.getTime()) ? created.toLocaleDateString() : "";
               return (
                 <Card key={lecture._id || lecture.id} className="hover:shadow-sm transition-all border border-border/80">
                   <CardHeader
                     className="cursor-pointer py-4"
                     onClick={() => setExpandedLecture(isExpanded ? null : (lecture._id || lecture.id))}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="space-y-1">
                         <CardTitle className="text-lg">{lecture.title}</CardTitle>
-                        <CardDescription className="flex items-center gap-3">
+                        <CardDescription className="flex flex-wrap items-center gap-3">
                           <Badge variant="secondary" className="bg-primary/5 text-primary border-primary/10">{lecture.subject}</Badge>
                           {lecture.duration > 0 && (
                             <span className="flex items-center gap-1">
@@ -387,7 +405,7 @@ export default function LectureSummarizer() {
                               {formatDuration(lecture.duration)}
                             </span>
                           )}
-                          <span>{new Date(lecture.createdAt).toLocaleDateString()}</span>
+                          {dateText && <span>{dateText}</span>}
                         </CardDescription>
                       </div>
                       <div className="flex items-center gap-3">

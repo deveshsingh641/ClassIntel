@@ -8,10 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import {
-  ClipboardList, Plus, AlertTriangle, CheckCircle, XCircle,
+  ClipboardList, Plus, AlertTriangle, CheckCircle,
   Clock, Shield, Eye, EyeOff, Trophy, BarChart3,
   Trash2, Play, Flag
 } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { getApiBaseUrl } from "@/lib/queryClient";
 
 const API = getApiBaseUrl();
@@ -32,117 +33,13 @@ export default function QuizPage() {
 
 // Teacher Quiz Manager
 
-const DEFAULT_QUESTIONS = [
+const createBlankQuestions = () => [
   {
-    question: "Which of the following is true regarding the CAP Theorem in distributed databases?",
-    options: [
-      "A database can guarantee Consistency, Availability, and Partition Tolerance simultaneously.",
-      "Partition Tolerance is optional in distributed networks.",
-      "In the presence of a network partition, a system must choose between Consistency and Availability.",
-      "Consistency in CAP refers to eventual consistency."
-    ],
-    correctAnswer: 2,
-    points: 10
-  },
-  {
-    question: "In the context of database transaction isolation levels, which anomaly does Serializable isolation prevent that Repeatable Read does NOT?",
-    options: [
-      "Dirty Reads",
-      "Non-repeatable Reads",
-      "Phantom Reads",
-      "Lost Updates"
-    ],
-    correctAnswer: 2,
-    points: 10
-  },
-  {
-    question: "What is the primary purpose of a database index B-Tree node split?",
-    options: [
-      "To reduce the depth of the tree to speed up searches.",
-      "To accommodate new keys when a leaf or internal node exceeds its maximum capacity.",
-      "To rebalance the tree when one branch becomes longer than the others.",
-      "To encrypt the index keys for security."
-    ],
-    correctAnswer: 1,
-    points: 10
-  },
-  {
-    question: "How does a RESTful API request differ from a GraphQL query when retrieving nested resource relationships?",
-    options: [
-      "REST requires custom endpoints or multiple roundtrips; GraphQL allows client-specified nested queries in a single request.",
-      "REST utilizes WebSocket connections for nested resources.",
-      "GraphQL queries are always resolved faster than REST endpoints.",
-      "REST requires the query to be passed in the request body."
-    ],
+    question: "",
+    options: ["", "", "", ""],
     correctAnswer: 0,
-    points: 10
+    points: 10,
   },
-  {
-    question: "Which of the following describes the difference between Optimistic Concurrency Control (OCC) and Pessimistic Concurrency Control (PCC)?",
-    options: [
-      "OCC locks records before reading; PCC locks them only during write commit phase.",
-      "OCC assumes conflicts are rare and validates before committing; PCC uses locks to prevent conflicts.",
-      "OCC is only applicable in SQL databases; PCC is for NoSQL.",
-      "OCC always guarantees faster transactions than PCC."
-    ],
-    correctAnswer: 1,
-    points: 10
-  },
-  {
-    question: "In React's rendering lifecycle, what is the primary role of the Reconciliation algorithm (Fiber)?",
-    options: [
-      "To compile JSX elements into raw HTML strings.",
-      "To perform incremental rendering by splitting rendering work into chunks and prioritizing updates.",
-      "To manage the state of global Redux stores.",
-      "To fetch asynchronous data from APIs."
-    ],
-    correctAnswer: 1,
-    points: 10
-  },
-  {
-    question: "What is the time complexity of searching for a key in a Red-Black Tree in the worst case?",
-    options: [
-      "O(1)",
-      "O(log n)",
-      "O(n)",
-      "O(n log n)"
-    ],
-    correctAnswer: 1,
-    points: 10
-  },
-  {
-    question: "Under what circumstances does a JavaScript closure retain reference to variables in its outer scope?",
-    options: [
-      "Only if the outer scope variables are declared using the 'var' keyword.",
-      "Closures always retain variables, preventing garbage collection as long as the closure is reachable.",
-      "Only if the outer function is executed inside a microtask queue.",
-      "Variables are copied by value when the closure is created."
-    ],
-    correctAnswer: 1,
-    points: 10
-  },
-  {
-    question: "What is the function of the Write-Ahead Logging (WAL) protocol in relational databases?",
-    options: [
-      "To log query performance metrics for indexing optimization.",
-      "To ensure durability by writing modifications to disk before applying them to the database pages.",
-      "To compress backups for remote replica synchronization.",
-      "To validate user permissions before executing write queries."
-    ],
-    correctAnswer: 1,
-    points: 10
-  },
-  {
-    question: "Which security mechanism is designed to prevent Cross-Site Request Forgery (CSRF) tokens from being intercepted on cross-domain requests?",
-    options: [
-      "SameSite cookie attribute set to Strict or Lax.",
-      "Enabling Cross-Origin Resource Sharing (CORS) with access-control-allow-origin: '*'.",
-      "Storing the token in local storage instead of cookies.",
-      "Hashing the session ID using SHA-256."
-    ],
-    correctAnswer: 0,
-    points: 10
-  }
 ];
 
 function TeacherQuizView() {
@@ -157,13 +54,14 @@ function TeacherQuizView() {
     options: string[];
     correctAnswer: number;
     points: number;
-  }>>(DEFAULT_QUESTIONS);
+  }>>(createBlankQuestions);
   const [selectedQuiz, setSelectedQuiz] = useState<string | null>(null);
 
-  const { data: quizzesRaw = [] } = useQuery({
+  const { data: quizzesRaw = [], isLoading: quizzesLoading, isError: quizzesError } = useQuery({
     queryKey: ["/api/quizzes"],
     queryFn: async () => {
       const res = await fetch(`${API}/api/quizzes`, { headers: getHeaders() });
+      if (!res.ok) throw new Error("Failed to load quizzes");
       return res.json();
     },
   });
@@ -173,6 +71,7 @@ function TeacherQuizView() {
     queryFn: async () => {
       if (!selectedQuiz) return [];
       const res = await fetch(`${API}/api/quizzes/${selectedQuiz}/attempts`, { headers: getHeaders() });
+      if (!res.ok) throw new Error("Failed to load quiz attempts");
       return res.json();
     },
     enabled: !!selectedQuiz,
@@ -183,12 +82,16 @@ function TeacherQuizView() {
 
   const createMutation = useMutation({
     mutationFn: async () => {
+      const safeDuration = Math.max(1, Math.min(180, Number(duration) || 30));
       const res = await fetch(`${API}/api/quizzes`, {
         method: "POST",
         headers: getHeaders(),
-        body: JSON.stringify({ title, subject, duration, questions }),
+        body: JSON.stringify({ title, subject, duration: safeDuration, questions }),
       });
-      if (!res.ok) throw new Error((await res.json()).error);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to create quiz");
+      }
       return res.json();
     },
     onSuccess: () => {
@@ -197,7 +100,7 @@ function TeacherQuizView() {
       setShowCreate(false);
       setTitle("");
       setSubject("");
-      setQuestions(DEFAULT_QUESTIONS);
+      setQuestions(createBlankQuestions());
     },
     onError: (err: Error) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -210,9 +113,19 @@ function TeacherQuizView() {
         method: "PATCH",
         headers: getHeaders(),
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to update quiz status");
+      }
       return res.json();
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/quizzes"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quizzes"] });
+      toast({ title: "Quiz status updated" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
   });
 
   const addQuestion = () => {
@@ -241,7 +154,7 @@ function TeacherQuizView() {
 
   return (
     <div className="container mx-auto p-4 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold flex items-center gap-2">
             <ClipboardList className="h-8 w-8 text-primary" />
@@ -266,7 +179,14 @@ function TeacherQuizView() {
               <Input placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
               <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-muted-foreground" />
-                <Input type="number" placeholder="Duration (min)" value={duration} onChange={(e) => setDuration(Number(e.target.value))} min={1} max={180} />
+                <Input
+                  type="number"
+                  placeholder="Duration (min)"
+                  value={duration}
+                  onChange={(e) => setDuration(Math.max(1, Math.min(180, Number(e.target.value) || 1)))}
+                  min={1}
+                  max={180}
+                />
               </div>
             </div>
 
@@ -337,7 +257,17 @@ function TeacherQuizView() {
 
       {/* Quiz List */}
       <div className="grid gap-4">
-        {quizzes.length === 0 ? (
+        {quizzesLoading ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => <Skeleton key={i} className="h-20 rounded-xl" />)}
+          </div>
+        ) : quizzesError ? (
+          <Card>
+            <CardContent className="py-12 text-center text-destructive">
+              Failed to load quizzes. Please refresh and try again.
+            </CardContent>
+          </Card>
+        ) : quizzes.length === 0 ? (
           <Card>
             <CardContent className="py-12 text-center text-muted-foreground">
               <ClipboardList className="h-12 w-12 mx-auto mb-3 opacity-50" />
@@ -348,14 +278,14 @@ function TeacherQuizView() {
           quizzes.map((quiz: any) => (
             <Card key={quiz._id || quiz.id} className={selectedQuiz === (quiz._id || quiz.id) ? "ring-2 ring-primary" : ""}>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="font-semibold text-lg">{quiz.title}</h3>
-                    <p className="text-sm text-muted-foreground flex items-center gap-3">
+                    <div className="text-sm text-muted-foreground flex flex-wrap items-center gap-3">
                       <Badge variant="outline">{quiz.subject}</Badge>
                       <span>{quiz.questions?.length || 0} questions</span>
                       <span>{quiz.duration} min</span>
-                    </p>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={quiz.isActive ? "default" : "secondary"}>
@@ -481,10 +411,11 @@ function StudentQuizView() {
   const timerRef = useRef<any>(null);
   const submitQuizRef = useRef<(() => void) | null>(null);
 
-  const { data: quizzesRaw = [] } = useQuery({
+  const { data: quizzesRaw = [], isLoading: quizzesLoading, isError: quizzesError } = useQuery({
     queryKey: ["/api/quizzes"],
     queryFn: async () => {
       const res = await fetch(`${API}/api/quizzes`, { headers: getHeaders() });
+      if (!res.ok) throw new Error("Failed to load quizzes");
       return res.json();
     },
   });
@@ -525,9 +456,10 @@ function StudentQuizView() {
     };
   }, [activeQuiz]);
 
-  // Timer
+  // Timer keyed on active quiz identity only so interval stays stable
+  const activeQuizKey = activeQuiz?._id || activeQuiz?.id || null;
   useEffect(() => {
-    if (!activeQuiz || timeLeft <= 0) return;
+    if (!activeQuizKey) return;
     timerRef.current = setInterval(() => {
       setTimeLeft(prev => {
         if (prev <= 1) {
@@ -539,7 +471,7 @@ function StudentQuizView() {
       });
     }, 1000);
     return () => clearInterval(timerRef.current);
-  }, [activeQuiz, timeLeft]);
+  }, [activeQuizKey]);
 
   const startQuiz = (quiz: any) => {
     setActiveQuiz(quiz);
@@ -687,7 +619,17 @@ function StudentQuizView() {
       )}
 
       {/* Available quizzes */}
-      {(quizzes as any[]).length === 0 ? (
+      {quizzesLoading ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => <Skeleton key={i} className="h-20 rounded-xl" />)}
+        </div>
+      ) : quizzesError ? (
+        <Card>
+          <CardContent className="py-12 text-center text-destructive">
+            Failed to load quizzes. Please refresh and try again.
+          </CardContent>
+        </Card>
+      ) : (quizzes as any[]).length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-muted-foreground">
             <ClipboardList className="h-12 w-12 mx-auto mb-3 opacity-50" />
@@ -698,21 +640,21 @@ function StudentQuizView() {
         <div className="grid gap-4">
           {(quizzes as any[]).map((quiz: any) => (
             <Card key={quiz._id || quiz.id}>
-              <CardContent className="p-4 flex items-center justify-between">
+              <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-semibold text-lg">{quiz.title}</h3>
-                  <p className="text-sm text-muted-foreground flex items-center gap-3">
+                  <div className="text-sm text-muted-foreground flex flex-wrap items-center gap-3">
                     <Badge variant="outline">{quiz.subject}</Badge>
                     <span>{quiz.questions?.length || 0} questions</span>
                     <span className="flex items-center gap-1">
                       <Clock className="h-3 w-3" /> {quiz.duration} min
                     </span>
-                  </p>
+                  </div>
                 </div>
                 <div>
                   {quiz.attempted ? (
                     <Badge variant="secondary" className="gap-1">
-                      <CheckCircle className="h-3 w-3" /> Completed ({quiz.myPercentage}%)
+                      <CheckCircle className="h-3 w-3" /> Completed ({quiz.myPercentage ?? 0}%)
                     </Badge>
                   ) : (
                     <Button onClick={() => startQuiz(quiz)} className="gap-2">

@@ -4,6 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Bell, AlertTriangle, ShieldAlert, TrendingDown, MessageSquareWarning, Check } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface Alert {
   id: string;
@@ -36,9 +38,10 @@ const severityStyles: Record<string, string> = {
 };
 
 export function AlertSystem({ teacherId }: AlertSystemProps) {
-  const { data: alerts = [], isLoading } = useQuery<Alert[]>({
+  const { toast } = useToast();
+  const { data: alerts = [], isLoading, isError } = useQuery<Alert[]>({
     queryKey: [`/api/intelligence/alerts/${teacherId}`],
-    refetchInterval: 30000, // Refresh every 30s
+    refetchInterval: 30000,
   });
 
   const markReadMutation = useMutation({
@@ -48,11 +51,44 @@ export function AlertSystem({ teacherId }: AlertSystemProps) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/intelligence/alerts/${teacherId}`] });
     },
+    onError: (err: Error) => {
+      toast({ title: "Failed to dismiss alert", description: err.message, variant: "destructive" });
+    },
   });
 
   const unreadCount = alerts.filter(a => !a.isRead).length;
 
-  if (isLoading) return null;
+  if (isLoading) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Bell className="h-5 w-5" />
+            AI Alerts
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Skeleton className="h-24 w-full" />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Bell className="h-5 w-5" />
+            AI Alerts
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-destructive text-center py-4 text-sm">Could not load alerts.</p>
+        </CardContent>
+      </Card>
+    );
+  }
 
   if (alerts.length === 0) {
     return (

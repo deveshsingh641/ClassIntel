@@ -1,7 +1,5 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
-const DEFAULT_PROD_API_URL = "https://lecture-feedback-system-1.onrender.com";
-
 function getAuthToken(): string | null {
   return localStorage.getItem("token");
 }
@@ -15,21 +13,11 @@ export function getApiBaseUrl(): string {
   const explicitBase = explicitBaseRaw?.trim();
 
   if (explicitBase) {
-    // An explicit URL was configured (e.g. production deployment)
     apiBaseUrl = explicitBase.replace(/\/$/, "");
     return apiBaseUrl;
   }
 
-  // If no env var is present in a production build (very common on Vercel when
-  // env vars are not set in the dashboard), fall back to the deployed backend.
-  if (import.meta.env.PROD) {
-    apiBaseUrl = DEFAULT_PROD_API_URL.replace(/\/$/, "");
-    return apiBaseUrl;
-  }
-
-  // In development the Vite dev-server proxies /api → backend, so we use
-  // relative paths.  This avoids cross-origin fetch errors and works regardless
-  // of which port the backend is running on.
+  // Default to relative paths (/api/...) in both dev (Vite proxy) and same-origin production
   apiBaseUrl = "";
   return apiBaseUrl;
 }
@@ -125,7 +113,7 @@ export const getQueryFn: <T>(options: {
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      queryFn: getQueryFn({ on401: "returnNull" }),
+      queryFn: getQueryFn({ on401: "throw" }),
       refetchInterval: false,
       refetchOnWindowFocus: false,
       staleTime: 5 * 60 * 1000,

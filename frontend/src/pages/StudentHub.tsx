@@ -290,7 +290,7 @@ function OverviewTab({ stats }: { stats: any }) {
               <div className="space-y-4">
                 <div className="flex items-center gap-6">
                   <CircularProgress
-                    value={stats.performance.score || stats.attendancePercent || 0}
+                    value={stats.performance.engagementScore ?? stats.performance.score ?? stats.attendancePercent ?? 0}
                     color={stats.performance.riskLevel === "low" ? "text-green-500" : stats.performance.riskLevel === "medium" ? "text-amber-500" : "text-red-500"}
                   />
                   <div className="space-y-2 flex-1">
@@ -377,9 +377,7 @@ function AttendanceTab() {
 
   if (isLoading) return <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{[1,2,3,4].map(i => <Skeleton key={i} className="h-32 rounded-2xl" />)}</div>;
 
-  const overallPercent = attendanceData.length > 0
-    ? Math.round(attendanceData.reduce((s: number, a: any) => s + (a.percentage || a.attendancePercent || 0), 0) / attendanceData.length)
-    : 0;
+  const overallPercent = Math.round(summaryData?.percentage ?? 0);
 
   return (
     <div className="space-y-5 animate-fadeIn">
@@ -688,9 +686,9 @@ function FeedbackTab() {
       ) : (
         <div className="space-y-3 animate-stagger">
           {submissions.map((fb: any) => {
-            const teacher = teachers.find((t: any) => t._id === fb.teacherId);
+            const teacher = teachers.find((t: any) => (t._id || t.id) === fb.teacherId);
             return (
-              <Card key={fb._id} className="glass-card hover-lift overflow-hidden group">
+              <Card key={fb.id || fb._id} className="glass-card hover-lift overflow-hidden group">
                 <div className="h-0.5 bg-gradient-to-r from-emerald-500/50 to-green-500/50 opacity-0 group-hover:opacity-100 transition-opacity" />
                 <CardContent className="p-4">
                   <div className="flex items-start justify-between">
@@ -790,9 +788,10 @@ function TeachersTab() {
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Favorites</p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {teachers.filter((t: any) => favoriteIds.includes(t._id)).map((t: any) => (
-              <TeacherMiniCard key={t._id} teacher={t} isFav onToggleFav={() => toggleFav.mutate(t._id)} />
-            ))}
+            {teachers.filter((t: any) => favoriteIds.includes(t.id || t._id)).map((t: any) => {
+              const tid = t.id || t._id;
+              return <TeacherMiniCard key={tid} teacher={t} isFav onToggleFav={() => toggleFav.mutate(tid)} />;
+            })}
           </div>
         </div>
       )}
@@ -806,14 +805,17 @@ function TeachersTab() {
           </div>
         )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 animate-stagger">
-          {filtered.map((t: any) => (
-            <TeacherMiniCard
-              key={t._id}
-              teacher={t}
-              isFav={favoriteIds.includes(t._id)}
-              onToggleFav={() => toggleFav.mutate(t._id)}
-            />
-          ))}
+          {filtered.map((t: any) => {
+            const tid = t.id || t._id;
+            return (
+              <TeacherMiniCard
+                key={tid}
+                teacher={t}
+                isFav={favoriteIds.includes(tid)}
+                onToggleFav={() => toggleFav.mutate(tid)}
+              />
+            );
+          })}
         </div>
       </div>
 
@@ -839,7 +841,7 @@ function TeacherMiniCard({ teacher, isFav, onToggleFav }: { teacher: any; isFav:
           {teacher.name?.split(" ").map((n: string) => n[0]).join("").slice(0, 2).toUpperCase()}
         </div>
         <div className="flex-1 min-w-0">
-          <Link href={`/teacher/${teacher._id}`}>
+          <Link href={`/teacher/${teacher.id || teacher._id}`}>
             <p className="font-semibold text-sm hover:text-primary transition-colors cursor-pointer truncate">{teacher.name}</p>
           </Link>
           <p className="text-xs text-muted-foreground">{teacher.subject || teacher.department}</p>
@@ -861,16 +863,13 @@ function TeacherMiniCard({ teacher, isFav, onToggleFav }: { teacher: any; isFav:
 
 // Main StudentHub Component
 export default function StudentHub() {
-  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState("overview");
 
   // Fetch all data needed
-  const { data: teachers = [] } = useQuery<any[]>({ queryKey: ["/api/teachers"] });
   const { data: submittedIds = [] } = useQuery<string[]>({ queryKey: ["/api/feedback/my-submissions"] });
   const { data: myDoubts = [] } = useQuery<any[]>({ queryKey: ["/api/doubts/my"] });
-  const { data: myFeedback = [] } = useQuery<any[]>({ queryKey: ["/api/feedback/my"] });
   const { data: attendanceSummary } = useQuery<any>({ queryKey: ["/api/attendance/my-summary"] });
-  const { data: quizAttempts = [] } = useQuery<any[]>({ queryKey: ["/api/quizzes"] });
+  const { data: quizzesList = [] } = useQuery<any[]>({ queryKey: ["/api/quizzes"] });
   const { data: performanceData } = useQuery<any>({
     queryKey: ["/api/performance/my"],
     retry: false,
@@ -878,16 +877,19 @@ export default function StudentHub() {
 
   const stats = useMemo(() => {
     const attPct = attendanceSummary?.percentage ?? 0;
+    const safeQuizzes = Array.isArray(quizzesList) ? quizzesList : [];
+    const safeDoubts = Array.isArray(myDoubts) ? myDoubts : [];
+    const safeSubmitted = Array.isArray(submittedIds) ? submittedIds : [];
 
     return {
       attendancePercent: attPct,
-      quizzesTaken: Array.isArray(quizAttempts) ? quizAttempts.length : 0,
-      feedbackGiven: submittedIds.length,
-      doubtsAsked: myDoubts.length,
-      recentDoubts: myDoubts.slice(0, 5),
+      quizzesTaken: safeQuizzes.filter((q: any) => Boolean(q.attempted)).length,
+      feedbackGiven: safeSubmitted.length,
+      doubtsAsked: safeDoubts.length,
+      recentDoubts: safeDoubts.slice(0, 5),
       performance: performanceData || null,
     };
-  }, [attendanceSummary, quizAttempts, submittedIds, myDoubts, performanceData]);
+  }, [attendanceSummary, quizzesList, submittedIds, myDoubts, performanceData]);
 
   return (
     <div className="container mx-auto px-4 py-6 space-y-6 max-w-5xl">

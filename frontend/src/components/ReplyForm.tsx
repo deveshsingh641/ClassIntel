@@ -20,23 +20,18 @@ export function ReplyForm({ feedbackId, onSuccess, feedbackComment }: ReplyFormP
   const queryClient = useQueryClient();
   const [content, setContent] = useState("");
 
-  const { data: templatesData, isLoading: templatesLoading } = useQuery<{
+  const { data: templatesData } = useQuery<{
     templates: string[];
   }, Error>({
     queryKey: ["/api/ai/reply-templates", feedbackId],
     enabled: !!feedbackComment && !!user,
+    retry: false,
     queryFn: async () => {
       try {
         const res = await apiRequest("POST", "/api/ai/reply-templates", { comment: feedbackComment });
         return (await res.json()) as { templates: string[] };
-      } catch (error) {
-        const err = error instanceof Error ? error : new Error("Failed to load reply templates");
-        toast({
-          title: "AI suggestions unavailable",
-          description: err.message,
-          variant: "destructive",
-        });
-        throw err;
+      } catch {
+        return { templates: [] };
       }
     },
   });
@@ -82,9 +77,9 @@ export function ReplyForm({ feedbackId, onSuccess, feedbackComment }: ReplyFormP
   return (
     <form onSubmit={handleSubmit} className="space-y-3 mt-4">
       <div className="space-y-2">
-        <Label htmlFor="reply-content">Your Reply</Label>
+        <Label htmlFor={`reply-content-${feedbackId}`}>Your Reply</Label>
         <Textarea
-          id="reply-content"
+          id={`reply-content-${feedbackId}`}
           placeholder="Write your reply..."
           value={content}
           onChange={(e) => setContent(e.target.value)}

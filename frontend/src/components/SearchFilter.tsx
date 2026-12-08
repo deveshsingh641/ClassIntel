@@ -16,11 +16,25 @@ import {
 } from "@/components/ui/popover";
 import { Label } from "@/components/ui/label";
 
+interface SortOption {
+  value: string;
+  label: string;
+}
+
+const DEFAULT_SORT_OPTIONS: SortOption[] = [
+  { value: "name-asc", label: "Name (A-Z)" },
+  { value: "name-desc", label: "Name (Z-A)" },
+  { value: "rating-high", label: "Highest Rating" },
+  { value: "rating-low", label: "Lowest Rating" },
+  { value: "feedback-most", label: "Most Feedback" },
+];
+
 interface SearchFilterProps {
   searchQuery: string;
   onSearchChange: (query: string) => void;
   sortBy: string;
   onSortChange: (sort: string) => void;
+  sortOptions?: SortOption[];
   filterRating?: number | null;
   onFilterRatingChange?: (rating: number | null) => void;
   departments?: string[];
@@ -34,6 +48,7 @@ export function SearchFilter({
   onSearchChange,
   sortBy,
   onSortChange,
+  sortOptions = DEFAULT_SORT_OPTIONS,
   filterRating,
   onFilterRatingChange,
   departments = [],
@@ -66,6 +81,7 @@ export function SearchFilter({
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Clear search"
               className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7"
               onClick={() => onSearchChange("")}
             >
@@ -80,17 +96,17 @@ export function SearchFilter({
               <SelectValue placeholder="Sort by" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="name-asc">Name (A-Z)</SelectItem>
-              <SelectItem value="name-desc">Name (Z-A)</SelectItem>
-              <SelectItem value="rating-high">Highest Rating</SelectItem>
-              <SelectItem value="rating-low">Lowest Rating</SelectItem>
-              <SelectItem value="feedback-most">Most Feedback</SelectItem>
+              {sortOptions.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
 
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" size="icon" data-testid="button-filters">
+              <Button variant="outline" size="icon" aria-label="Open filters" data-testid="button-filters">
                 <SlidersHorizontal className="h-4 w-4" />
               </Button>
             </PopoverTrigger>

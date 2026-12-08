@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Sparkles, TrendingUp, AlertCircle, Loader2, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface TeacherAISummaryProps {
   teacherId: string;
@@ -12,6 +13,8 @@ interface TeacherAISummaryProps {
 
 export function TeacherAISummary({ teacherId }: TeacherAISummaryProps) {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const canGenerate = user?.role === "teacher" || user?.role === "admin";
 
   const { data: summary, refetch, isLoading } = useQuery({
     queryKey: ["teacher-summary", teacherId],
@@ -88,23 +91,25 @@ export function TeacherAISummary({ teacherId }: TeacherAISummaryProps) {
               <li>🎯 Overall sentiment analysis</li>
             </ul>
           </div>
-          <Button
-            onClick={() => generateMutation.mutate()}
-            disabled={generateMutation.isPending}
-            className="w-full bg-gradient-to-r from-emerald-500 to-blue-600 hover:from-emerald-500 hover:to-blue-700"
-          >
-            {generateMutation.isPending ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Generating AI Summary...
-              </>
-            ) : (
-              <>
-                <Sparkles className="mr-2 h-4 w-4" />
-                Generate AI Summary
-              </>
-            )}
-          </Button>
+          {canGenerate && (
+            <Button
+              onClick={() => generateMutation.mutate()}
+              disabled={generateMutation.isPending}
+              className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white"
+            >
+              {generateMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Generating AI Summary...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="mr-2 h-4 w-4" />
+                  Generate AI Summary
+                </>
+              )}
+            </Button>
+          )}
         </CardContent>
       </Card>
     );
@@ -170,26 +175,31 @@ export function TeacherAISummary({ teacherId }: TeacherAISummaryProps) {
 
         <div className="flex items-center justify-between pt-4 border-t">
           <p className="text-xs text-muted-foreground">
-            Generated {new Date(summary.generatedAt).toLocaleDateString()}
+            Generated{" "}
+            {summary.generatedAt && !isNaN(new Date(summary.generatedAt).getTime())
+              ? new Date(summary.generatedAt).toLocaleDateString()
+              : "recently"}
           </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => generateMutation.mutate()}
-            disabled={generateMutation.isPending}
-          >
-            {generateMutation.isPending ? (
-              <>
-                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
-                Regenerating...
-              </>
-            ) : (
-              <>
-                <RefreshCw className="mr-2 h-3 w-3" />
-                Regenerate
-              </>
-            )}
-          </Button>
+          {canGenerate && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => generateMutation.mutate()}
+              disabled={generateMutation.isPending}
+            >
+              {generateMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                  Regenerating...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="mr-2 h-3 w-3" />
+                  Regenerate
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </CardContent>
     </Card>

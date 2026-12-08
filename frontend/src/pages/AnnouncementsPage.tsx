@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { withApiBase } from "@/lib/queryClient";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -31,10 +31,20 @@ const priorityConfig = {
   urgent:    { label: "Urgent",    color: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",         icon: Megaphone },
 };
 
+function formatRelativeSafe(value: unknown): string | null {
+  if (!value) return null;
+  const d = new Date(String(value));
+  if (isNaN(d.getTime())) return null;
+  return formatDistanceToNow(d, { addSuffix: true });
+}
+
 function AnnouncementCard({ ann, canDelete, onDelete }: { ann: any; canDelete: boolean; onDelete: () => void }) {
   const cfg = priorityConfig[ann.priority as keyof typeof priorityConfig] || priorityConfig.normal;
   const Icon = cfg.icon;
-  const expired = ann.expiresAt && new Date(ann.expiresAt) < new Date();
+  const expDate = ann.expiresAt ? new Date(ann.expiresAt) : null;
+  const expired = Boolean(expDate && !isNaN(expDate.getTime()) && expDate < new Date());
+  const createdRel = formatRelativeSafe(ann.createdAt);
+  const expiresRel = formatRelativeSafe(ann.expiresAt);
 
   return (
     <Card className={`glass-card hover-lift transition-all overflow-hidden ${expired ? "opacity-50" : ""}`}>
@@ -52,12 +62,14 @@ function AnnouncementCard({ ann, canDelete, onDelete }: { ann: any; canDelete: b
                 {expired && <Badge variant="outline" className="text-[10px] text-muted-foreground">Expired</Badge>}
               </div>
               <p className="text-sm text-muted-foreground leading-relaxed">{ann.body}</p>
-              <div className="flex items-center gap-4 mt-2 text-[11px] text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-4 mt-2 text-[11px] text-muted-foreground">
                 <span className="flex items-center gap-1"><User className="h-3 w-3" />{ann.teacherName}</span>
                 <Badge variant="outline" className="text-[10px]">{ann.subject}</Badge>
-                <span className="flex items-center gap-1"><Calendar className="h-3 w-3" />{formatDistanceToNow(new Date(ann.createdAt), { addSuffix: true })}</span>
-                {ann.expiresAt && (
-                  <span>Expires {formatDistanceToNow(new Date(ann.expiresAt), { addSuffix: true })}</span>
+                {createdRel && (
+                  <span className="flex items-center gap-1"><Calendar className="h-3 w-3" />{createdRel}</span>
+                )}
+                {expiresRel && (
+                  <span>Expires {expiresRel}</span>
                 )}
               </div>
             </div>
@@ -84,7 +96,7 @@ function ComposeDialog({ onSuccess }: { onSuccess: () => void }) {
         method: "POST", headers: getHeaders(),
         body: JSON.stringify({ ...form, expiresAt: form.expiresAt || undefined }),
       });
-      if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed"); }
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "Failed"); }
       return res.json();
     },
     onSuccess: () => {
@@ -136,9 +148,16 @@ export default function AnnouncementsPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const isTeacher = user?.role === "teacher" || user?.role === "admin";
+  const isTeacherOrAdmin = user?.role === "teacher" || user?.role === "admin";
 
-  const { data: announcements = [], isLoading } = useQuery<any[]>({
+  const { data: myTeacher } = useQuery<any>({
+    queryKey: ["/api/teachers/me"],
+    enabled: user?.role === "teacher",
+    retry: false,
+  });
+  const myTeacherId = myTeacher?.id ?? myTeacher?._id;
+
+  const { data: announcements = [], isLoading, isError } = useQuery<any[]>({
     queryKey: ["/api/announcements"],
     queryFn: async () => {
       const res = await fetch(withApiBase("/api/announcements"), { headers: getHeaders() });
@@ -151,7 +170,7 @@ export default function AnnouncementsPage() {
   const deleteMut = useMutation({
     mutationFn: async (id: string) => {
       const res = await fetch(withApiBase(`/api/announcements/${id}`), { method: "DELETE", headers: getHeaders() });
-      if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed"); }
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "Failed"); }
     },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/announcements"] }); toast({ title: "Deleted" }); },
     onError: (e: Error) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -163,7 +182,7 @@ export default function AnnouncementsPage() {
   return (
     <div className="container max-w-4xl mx-auto px-4 py-8 space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-green-500 flex items-center justify-center shadow-lg shadow-emerald-500/25">
             <Bell className="h-6 w-6 text-white" />
@@ -173,7 +192,7 @@ export default function AnnouncementsPage() {
             <p className="text-sm text-muted-foreground">Class notices and important updates</p>
           </div>
         </div>
-        {isTeacher && <ComposeDialog onSuccess={() => queryClient.invalidateQueries({ queryKey: ["/api/announcements"] })} />}
+        {isTeacherOrAdmin && <ComposeDialog onSuccess={() => queryClient.invalidateQueries({ queryKey: ["/api/announcements"] })} />}
       </div>
 
       {/* Filters */}
@@ -190,24 +209,33 @@ export default function AnnouncementsPage() {
       {/* List */}
       {isLoading ? (
         <div className="space-y-3">{[1,2,3].map(i => <Skeleton key={i} className="h-28 rounded-2xl" />)}</div>
+      ) : isError ? (
+        <Card className="glass-card">
+          <CardContent className="p-10 text-center text-destructive">
+            Failed to load announcements. Please try again.
+          </CardContent>
+        </Card>
       ) : filtered.length === 0 ? (
         <Card className="glass-card">
           <CardContent className="p-12 text-center">
             <Bell className="h-12 w-12 mx-auto mb-4 text-muted-foreground/20" />
             <p className="font-medium text-muted-foreground">No announcements yet</p>
-            {isTeacher && <p className="text-sm text-muted-foreground/60 mt-1">Post your first announcement above</p>}
+            {isTeacherOrAdmin && <p className="text-sm text-muted-foreground/60 mt-1">Post your first announcement above</p>}
           </CardContent>
         </Card>
       ) : (
         <div className="space-y-3">
-          {filtered.map((ann: any) => (
-            <AnnouncementCard
-              key={ann._id || ann.id}
-              ann={ann}
-              canDelete={isTeacher}
-              onDelete={() => deleteMut.mutate(ann._id || ann.id)}
-            />
-          ))}
+          {filtered.map((ann: any) => {
+            const canDelete = user?.role === "admin" || (user?.role === "teacher" && ann.teacherId === myTeacherId);
+            return (
+              <AnnouncementCard
+                key={ann._id || ann.id}
+                ann={ann}
+                canDelete={canDelete}
+                onDelete={() => deleteMut.mutate(ann._id || ann.id)}
+              />
+            );
+          })}
         </div>
       )}
     </div>

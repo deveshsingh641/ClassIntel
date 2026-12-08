@@ -10,10 +10,17 @@ router.post("/announcements", authenticateToken, requireRole("teacher", "admin")
     const { title, body, subject, priority, expiresAt } = req.body as {
       title?: string; body?: string; subject?: string; priority?: string; expiresAt?: string;
     };
-    if (!title?.trim() || !body?.trim() || !subject?.trim()) {
+    if (typeof title !== "string" || typeof body !== "string" || typeof subject !== "string" || !title.trim() || !body.trim() || !subject.trim()) {
       return res.status(400).json({ error: "Title, body, and subject are required" });
     }
-    const teacherId = await getTeacherId(req.user!);
+    let parsedExpiresAt: Date | undefined;
+    if (expiresAt) {
+      parsedExpiresAt = new Date(expiresAt);
+      if (isNaN(parsedExpiresAt.getTime())) {
+        return res.status(400).json({ error: "Invalid expiration date" });
+      }
+    }
+    const teacherId = (await getTeacherId(req.user!)) || req.user!.id;
     const teacherName = req.user!.name || "Unknown";
     const doc = await AnnouncementModel.create({
       teacherId,
@@ -22,7 +29,7 @@ router.post("/announcements", authenticateToken, requireRole("teacher", "admin")
       body: body.trim(),
       subject: subject.trim(),
       priority: priority || "normal",
-      expiresAt: expiresAt ? new Date(expiresAt) : undefined,
+      expiresAt: parsedExpiresAt,
     });
     res.status(201).json(doc);
   } catch (error: any) {
@@ -44,22 +51,14 @@ router.get("/announcements", authenticateToken, async (_req, res) => {
   }
 });
 
-// GET /api/announcements/my — teacher's own announcements
-router.get("/announcements/my", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
-  try {
-    const teacherId = await getTeacherId(req.user!);
-    const docs = await AnnouncementModel.find({ teacherId }).sort({ createdAt: -1 }).lean();
-    res.json(docs);
-  } catch (error: any) {
-    res.status(500).json({ error: error?.message || "Failed to fetch announcements" });
-  }
-});
-
 // DELETE /api/announcements/:id
 router.delete("/announcements/:id", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
   try {
-    const teacherId = await getTeacherId(req.user!);
-    const doc = await AnnouncementModel.findOneAndDelete({ _id: req.params.id, teacherId });
+    const filter: Record<string, any> = { _id: req.params.id };
+    if (req.user!.role === "teacher") {
+      filter.teacherId = await getTeacherId(req.user!);
+    }
+    const doc = await AnnouncementModel.findOneAndDelete(filter);
     if (!doc) return res.status(404).json({ error: "Announcement not found or not yours" });
     res.json({ ok: true });
   } catch (error: any) {

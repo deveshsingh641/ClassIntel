@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { AlertTriangle, ChevronDown, ChevronUp, ShieldAlert, ShieldCheck, User } from "lucide-react";
 
 interface StudentRisk {
@@ -42,18 +43,17 @@ interface StudentRiskTableProps {
 }
 
 export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
+  const { toast } = useToast();
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newStudents, setNewStudents] = useState<{ name: string; attendance: string; marks: string }[]>([
     { name: "", attendance: "75", marks: "50" },
   ]);
 
-  // Get saved risk data
-  const { data: riskData, isLoading } = useQuery<RiskData>({
+  const { data: riskData, isLoading, isError } = useQuery<RiskData>({
     queryKey: [`/api/intelligence/risk/${teacherId}`],
   });
 
-  // Predict risk mutation
   const predictMutation = useMutation({
     mutationFn: async (students: any[]) => {
       const res = await apiRequest("POST", `/api/intelligence/risk/${teacherId}`, { students });
@@ -63,6 +63,10 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
       queryClient.invalidateQueries({ queryKey: [`/api/intelligence/risk/${teacherId}`] });
       setShowAddForm(false);
       setNewStudents([{ name: "", attendance: "75", marks: "50" }]);
+      toast({ title: "Risk assessment updated" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Prediction failed", description: err.message, variant: "destructive" });
     },
   });
 
@@ -80,12 +84,16 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
     const valid = newStudents.filter(s => s.name.trim());
     if (valid.length === 0) return;
     predictMutation.mutate(
-      valid.map(s => ({
-        name: s.name.trim(),
-        attendance: parseFloat(s.attendance) || 75,
-        marks: parseFloat(s.marks) || 50,
-        engagementScore: 50,
-      }))
+      valid.map(s => {
+        const parsedAtt = parseFloat(s.attendance);
+        const parsedMarks = parseFloat(s.marks);
+        return {
+          name: s.name.trim(),
+          attendance: Number.isFinite(parsedAtt) ? parsedAtt : 75,
+          marks: Number.isFinite(parsedMarks) ? parsedMarks : 50,
+          engagementScore: 50,
+        };
+      })
     );
   };
 
@@ -179,6 +187,8 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
         {/* Risk Table */}
         {isLoading ? (
           <div className="text-center py-8 text-muted-foreground animate-pulse">Loading risk data...</div>
+        ) : isError ? (
+          <div className="text-center py-8 text-destructive text-sm">Failed to load risk assessments.</div>
         ) : !riskData?.students?.length ? (
           <div className="text-center py-8 text-muted-foreground">
             <User className="h-12 w-12 mx-auto mb-3 opacity-30" />
@@ -199,9 +209,8 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
               </thead>
               <tbody>
                 {riskData.students.map((student, idx) => (
-                  <>
+                  <Fragment key={student.studentName || idx}>
                     <tr
-                      key={idx}
                       className="border-b hover:bg-muted/50 cursor-pointer transition-colors"
                       onClick={() => setExpandedRow(expandedRow === student.studentName ? null : student.studentName)}
                     >
@@ -229,7 +238,7 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
                       </td>
                     </tr>
                     {expandedRow === student.studentName && (
-                      <tr key={`${idx}-detail`}>
+                      <tr>
                         <td colSpan={6} className="px-4 py-3 bg-muted/30">
                           <div className="grid grid-cols-2 gap-4">
                             <div>
@@ -261,7 +270,7 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 ))}
               </tbody>
             </table>

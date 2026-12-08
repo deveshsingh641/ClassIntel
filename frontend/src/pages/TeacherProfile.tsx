@@ -1,20 +1,18 @@
 import { useParams, useLocation } from "wouter";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import { Star, Users, MessageSquare, TrendingUp, Award, Calendar, Edit, Clock, Mail, BookOpen, User, BarChart3, Activity, Target, Zap, ThumbsUp, QrCode } from "lucide-react";
+import { Star, MessageSquare, TrendingUp, Award, Calendar, Edit, Clock, Mail, BookOpen, User, BarChart3, Activity, Target, Zap, ThumbsUp, QrCode } from "lucide-react";
 import { SkillBadges } from "@/components/SkillBadges";
 import { RatingProgress } from "@/components/ProgressBar";
 import { FeedbackDetailModal } from "@/components/FeedbackDetailModal";
 import { TeacherAISummary } from "@/components/TeacherAISummary";
 import { useAuth } from "@/contexts/AuthContext";
 import type { Teacher, Feedback } from "@shared/schema";
-import { apiRequest } from "@/lib/queryClient";
 import { useEffect, useState } from "react";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -24,21 +22,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useToast } from "@/hooks/use-toast";
-
-interface TeacherStats {
-  averageRating: number;
-  totalFeedback: number;
-  totalStudents: number;
-  ratingDistribution: { rating: number; count: number }[];
-  feedbackList: Feedback[];
-}
 
 interface FeedbackSummaryResponse {
   total: number;
   averageRating: number;
   positiveCount: number;
   uniqueStudents: number;
+  respondedCount?: number;
+  responseRate?: number;
   avgCommentLength: number;
   ratingDistribution: Array<{ rating: number; count: number }>;
   ratingTrend: number;
@@ -51,38 +42,27 @@ interface FeedbackPagedResponse {
   limit: number;
 }
 
-interface OfficeSlot {
-  id: string;
-  teacherId: string;
-  startTime: string;
-  endTime: string;
-  status: string;
-}
-
-interface OfficeBooking {
-  id: string;
-  slotId: string;
-  studentId: string;
-  status: string;
-  slot?: OfficeSlot | null;
-}
-
 export default function TeacherProfile() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
   const { user } = useAuth();
   const [selectedFeedback, setSelectedFeedback] = useState<Feedback | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const { toast } = useToast();
-  const qc = useQueryClient();
-
-  const [slotForm, setSlotForm] = useState({ startTime: "", endTime: "" });
 
   const { data: teacher, isLoading: teacherLoading } = useQuery<Teacher>({
     queryKey: [`/api/teachers/${id}`],
   });
 
+  const { data: myTeacherProfile } = useQuery<Teacher>({
+    queryKey: ["/api/teachers/me"],
+    enabled: user?.role === "teacher",
+    retry: false,
+  });
+
   const teacherIdForLink = teacher?.id ?? id ?? "";
+  const canEditProfile =
+    user?.role === "admin" ||
+    (user?.role === "teacher" && (myTeacherProfile?.id === teacherIdForLink));
 
   const { data: feedbackSummary } = useQuery<FeedbackSummaryResponse>({
     queryKey: [`/api/feedback/teacher/${id}/summary`],
@@ -123,63 +103,6 @@ export default function TeacherProfile() {
     });
   }, [feedbackPageData]);
 
-  const { data: slots = [] } = useQuery<OfficeSlot[]>({
-    queryKey: [`/api/office/slots/${id}`],
-  });
-
-  const { data: myBookings = [] } = useQuery<OfficeBooking[]>({
-    queryKey: ["/api/office/bookings/my"],
-    enabled: user?.role === "student",
-  });
-
-  const createSlotMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/office/slots", {
-        startTime: slotForm.startTime,
-        endTime: slotForm.endTime,
-      });
-      return res.json();
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: [`/api/office/slots/${id}`] });
-      setSlotForm({ startTime: "", endTime: "" });
-      toast({ title: "Slot created" });
-    },
-    onError: (error: Error) => {
-      toast({ title: "Failed to create slot", description: error.message, variant: "destructive" });
-    },
-  });
-
-  const bookSlotMutation = useMutation({
-    mutationFn: async (slotId: string) => {
-      const res = await apiRequest("POST", `/api/office/slots/${slotId}/book`);
-      return res.json();
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: [`/api/office/slots/${id}`] });
-      qc.invalidateQueries({ queryKey: ["/api/office/bookings/my"] });
-      toast({ title: "Slot booked" });
-    },
-    onError: (error: Error) => {
-      toast({ title: "Failed to book slot", description: error.message, variant: "destructive" });
-    },
-  });
-
-  const cancelBookingMutation = useMutation({
-    mutationFn: async (bookingId: string) => {
-      const res = await apiRequest("POST", `/api/office/bookings/${bookingId}/cancel`);
-      return res.json();
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: [`/api/office/slots/${id}`] });
-      qc.invalidateQueries({ queryKey: ["/api/office/bookings/my"] });
-      toast({ title: "Booking canceled" });
-    },
-    onError: (error: Error) => {
-      toast({ title: "Failed to cancel booking", description: error.message, variant: "destructive" });
-    },
-  });
-
   const totalFeedbackCount =
     feedbackSummary?.total ?? teacher?.totalFeedback ?? feedbackPageData?.total ?? loadedFeedback.length;
 
@@ -202,7 +125,12 @@ export default function TeacherProfile() {
 
   const ratingTrend = feedbackSummary?.ratingTrend ?? 0;
 
-  const responseRate = 0;
+  const responseRate = feedbackSummary?.responseRate ?? 0;
+  const respondedCount = feedbackSummary?.respondedCount ?? Math.round((responseRate / 100) * totalFeedbackCount);
+  const engagementScore = Math.min(
+    100,
+    Math.round((averageRating * 20) * 0.5 + positiveFeedbackRate * 0.3 + responseRate * 0.2)
+  );
 
   const avgCommentLength =
     feedbackSummary?.avgCommentLength ??
@@ -271,7 +199,7 @@ export default function TeacherProfile() {
                           {teacher.subject} • {teacher.department}
                         </CardDescription>
                       </div>
-                      {(user?.role === "admin" || user?.role === "teacher") && (
+                      {canEditProfile && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -350,8 +278,8 @@ export default function TeacherProfile() {
               <div className="rounded-md border border-dashed border-muted p-2 bg-muted/30">
                 <p className="text-[11px] break-all font-mono">
                   {typeof window !== "undefined"
-                    ? `${window.location.origin}/api/qr-feedback/${teacherIdForLink}`
-                    : `/api/qr-feedback/${teacherIdForLink}`}
+                    ? `${window.location.origin}/qr-feedback/${teacherIdForLink}`
+                    : `/qr-feedback/${teacherIdForLink}`}
                 </p>
               </div>
               <div className="mt-3">
@@ -525,7 +453,7 @@ export default function TeacherProfile() {
                 </div>
                 <p className="text-2xl font-bold text-blue-900 dark:text-blue-100">{responseRate.toFixed(0)}%</p>
                 <p className="text-xs text-blue-600 dark:text-blue-400 mt-1">
-                  {Math.round((responseRate / 100) * totalFeedbackCount)} of {totalFeedbackCount} responded
+                  {respondedCount} of {totalFeedbackCount} responded
                 </p>
               </div>
               
@@ -544,7 +472,7 @@ export default function TeacherProfile() {
                   <Activity className="h-4 w-4 text-emerald-500 dark:text-emerald-400" />
                 </div>
                 <p className="text-2xl font-bold text-emerald-900 dark:text-emerald-100">
-                  {Math.round((averageRating * 20) + (positiveFeedbackRate * 0.3) + (responseRate * 0.2))}
+                  {engagementScore}
                 </p>
                 <p className="text-xs text-emerald-500 dark:text-emerald-400 mt-1">out of 100</p>
               </div>
@@ -685,18 +613,20 @@ export default function TeacherProfile() {
       </Card>
 
       {/* Analytics Link */}
-      <Card className="hover-lift">
-        <CardContent className="pt-6">
-          <Button
-            variant="outline"
-            className="w-full hover-lift"
-            onClick={() => navigate(`/analytics/${id}`)}
-          >
-            <TrendingUp className="h-4 w-4 mr-2 animate-float" />
-            View Advanced Analytics
-          </Button>
-        </CardContent>
-      </Card>
+      {(user?.role === "admin" || user?.role === "teacher") && (
+        <Card className="hover-lift">
+          <CardContent className="pt-6">
+            <Button
+              variant="outline"
+              className="w-full hover-lift"
+              onClick={() => navigate(`/analytics/${id}`)}
+            >
+              <TrendingUp className="h-4 w-4 mr-2 animate-float" />
+              View Advanced Analytics
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Feedback Detail Modal */}
       <FeedbackDetailModal

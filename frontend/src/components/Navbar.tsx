@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Link, useLocation } from "wouter";
-import { LogOut, Brain, User, Menu, GraduationCap, BookOpen, ClipboardCheck, FileText, BarChart3, Bot, Megaphone, ClipboardList, Trophy } from "lucide-react";
+import { LogOut, User, Menu, GraduationCap, BookOpen, ClipboardCheck, FileText, BarChart3, Megaphone, ClipboardList, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "./ThemeToggle";
@@ -17,7 +18,8 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 
 export function Navbar() {
   const { user, logout, isAuthenticated } = useAuth();
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   const roleColors = {
     student: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
@@ -69,7 +71,7 @@ export function Navbar() {
         </Link>
 
         {isAuthenticated && (
-          <nav className="hidden md:flex items-center gap-1">
+          <nav className="hidden lg:flex items-center gap-0.5 overflow-x-auto">
             {navLinks.map((link) => {
               const Icon = link.icon;
               return (
@@ -77,14 +79,14 @@ export function Navbar() {
                   <Button
                     variant={location === link.href ? "secondary" : "ghost"}
                     size="sm"
-                    className={
+                    className={`px-2.5 text-xs xl:text-sm whitespace-nowrap ${
                       location === link.href
-                        ? "glass border border-border/60"
-                        : ""
-                    }
+                        ? "glass border border-border/60 font-medium"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
                     data-testid={`nav-${link.label.toLowerCase().replace(" ", "-")}`}
                   >
-                    <Icon className="h-4 w-4 mr-1.5" />
+                    <Icon className="h-3.5 w-3.5 mr-1.5 shrink-0" />
                     {link.label}
                   </Button>
                 </Link>
@@ -131,9 +133,20 @@ export function Navbar() {
                     <p className="text-xs text-muted-foreground">{user.email}</p>
                   </div>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem data-testid="menu-profile">
+                  <DropdownMenuItem
+                    onClick={() =>
+                      setLocation(
+                        user.role === "admin"
+                          ? "/admin"
+                          : user.role === "teacher"
+                          ? "/teacher"
+                          : "/student"
+                      )
+                    }
+                    data-testid="menu-profile"
+                  >
                     <User className="mr-2 h-4 w-4" />
-                    Profile
+                    My Dashboard
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={logout} className="text-destructive" data-testid="menu-logout">
@@ -143,18 +156,18 @@ export function Navbar() {
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              <Sheet>
-                <SheetTrigger asChild className="md:hidden">
-                  <Button variant="ghost" size="icon" data-testid="button-mobile-menu">
+              <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+                <SheetTrigger asChild className="lg:hidden">
+                  <Button variant="ghost" size="icon" aria-label="Open navigation menu" data-testid="button-mobile-menu">
                     <Menu className="h-5 w-5" />
                   </Button>
                 </SheetTrigger>
                 <SheetContent side="right" className="w-72 glass-card border border-border/60">
-                  <nav className="flex flex-col gap-2 mt-6">
+                  <nav className="flex flex-col gap-1.5 mt-6">
                     {navLinks.map((link) => {
                       const Icon = link.icon;
                       return (
-                        <Link key={link.href} href={link.href}>
+                        <Link key={link.href} href={link.href} onClick={() => setMobileOpen(false)}>
                           <Button
                             variant={location === link.href ? "secondary" : "ghost"}
                             className="w-full justify-start"

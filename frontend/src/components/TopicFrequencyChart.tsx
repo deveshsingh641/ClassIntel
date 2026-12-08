@@ -87,11 +87,17 @@ export function TopicFrequencyChart({ data, isLoading }: TopicFrequencyChartProp
       <CardContent>
         <div className="h-72">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} layout="vertical" margin={{ left: 20 }}>
-              <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-              <XAxis type="number" />
-              <YAxis type="category" dataKey="name" width={140} tick={{ fontSize: 12 }} />
+            <BarChart data={chartData} layout="vertical" margin={{ left: 10, right: 24 }}>
+              <CartesianGrid strokeDasharray="3 3" opacity={0.3} stroke="hsl(var(--border))" />
+              <XAxis type="number" allowDecimals={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+              <YAxis type="category" dataKey="name" width={165} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
               <Tooltip
+                contentStyle={{
+                  backgroundColor: "hsl(var(--popover))",
+                  borderColor: "hsl(var(--border))",
+                  color: "hsl(var(--popover-foreground))",
+                  borderRadius: "8px",
+                }}
                 formatter={(value: number, _name: string, props: any) => [
                   `${value} mentions (${props.payload.percentage}%)`,
                   "Frequency",

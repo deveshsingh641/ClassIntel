@@ -428,7 +428,7 @@ function DocumentUploader() {
     },
   });
 
-  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setFileName(file.name);
@@ -437,7 +437,7 @@ function DocumentUploader() {
     }
     parseFileMutation.mutate(file);
     e.target.value = "";
-  }, [title, parseFileMutation]);
+  };
 
   const clearFile = () => {
     setFileName(null);
@@ -576,7 +576,7 @@ function DocumentList({ isTeacher }: { isTeacher: boolean }) {
   const [previewContent, setPreviewContent] = useState<Record<string, string>>({});
   const [loadingPreview, setLoadingPreview] = useState<string | null>(null);
 
-  const { data: documentsRaw = [], isLoading } = useQuery({
+  const { data: documentsRaw = [], isLoading, isError } = useQuery({
     queryKey: ["/api/rag/documents"],
     queryFn: async () => {
       const res = await fetch(`${API}/api/rag/documents`, { headers: getHeaders() });
@@ -593,12 +593,15 @@ function DocumentList({ isTeacher }: { isTeacher: boolean }) {
         method: "DELETE",
         headers: getHeaders(),
       });
-      if (!res.ok) throw new Error("Failed to delete");
+      if (!res.ok) throw new Error("Failed to delete document");
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/rag/documents"] });
       toast({ title: "Document deleted" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Delete failed", description: err.message, variant: "destructive" });
     },
   });
 
@@ -666,6 +669,10 @@ function DocumentList({ isTeacher }: { isTeacher: boolean }) {
           <div className="p-4 space-y-2">
             {[1, 2, 3].map((i) => <Skeleton key={i} className="h-12" />)}
           </div>
+        ) : isError ? (
+          <p className="text-sm text-destructive text-center py-8 px-4">
+            Failed to load documents.
+          </p>
         ) : documents.length === 0 ? (
           <div className="flex flex-col items-center py-10 px-4 text-center">
             <div className="p-3 rounded-full bg-muted mb-3">
@@ -742,7 +749,9 @@ function DocumentList({ isTeacher }: { isTeacher: boolean }) {
                   {isExpanded && (
                     <div className="px-3 pb-3">
                       <div className="rounded-lg bg-muted/40 border text-xs p-3 max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed text-muted-foreground font-mono">
-                        {previewContent[id] || "Loading…"}
+                        {loadingPreview === id
+                          ? "Loading…"
+                          : (previewContent[id] || "No preview text available.")}
                       </div>
                     </div>
                   )}

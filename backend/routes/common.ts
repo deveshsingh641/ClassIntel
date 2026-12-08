@@ -6,24 +6,30 @@ import jwt from "jsonwebtoken";
 import multer from "multer";
 import crypto from "crypto";
 import { storage } from "../storage";
-import { AuditLogModel } from "../shared/schema";
+import { AuditLogModel, UserModel } from "../shared/schema";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, "..", "..", ".env") });
 
 const rawJwtSecret = process.env.SESSION_SECRET;
-export const JWT_SECRET =
-  rawJwtSecret ||
-  (process.env.NODE_ENV === "production"
-    ? "default-production-fallback-secret-key-12345"
-    : crypto.randomBytes(32).toString("hex"));
-
 if (!rawJwtSecret && process.env.NODE_ENV === "production") {
-  console.warn("[warning] SESSION_SECRET is not set in production. Falling back to default key.");
+  throw new Error("SESSION_SECRET environment variable is required in production.");
 }
+export const JWT_SECRET =
+  rawJwtSecret || crypto.randomBytes(32).toString("hex");
 
 export const revokedTokenJtis = new Map<string, number>();
+
+// Periodically prune expired revoked JTIs to prevent unbounded memory growth
+setInterval(() => {
+  const now = Date.now();
+  revokedTokenJtis.forEach((expiresAt, jti) => {
+    if (expiresAt <= now) {
+      revokedTokenJtis.delete(jti);
+    }
+  });
+}, 15 * 60 * 1000).unref();
 
 export function isTokenRevoked(jti: string) {
   const now = Date.now();
@@ -79,6 +85,15 @@ export function createRateLimiter(options: RateLimitOptions) {
   const { windowMs, max, keyGenerator, message } = options;
   const hits = new Map<string, { count: number; resetAt: number }>();
 
+  setInterval(() => {
+    const now = Date.now();
+    hits.forEach((entry, key) => {
+      if (entry.resetAt <= now) {
+        hits.delete(key);
+      }
+    });
+  }, Math.max(windowMs, 60 * 1000)).unref();
+
   return (req: Request, res: Response, next: NextFunction) => {
     const now = Date.now();
     const key = keyGenerator ? keyGenerator(req) : req.ip || "unknown";
@@ -122,6 +137,18 @@ export const authRateLimiter = createRateLimiter({
   message: "Too many login attempts. Please try again later.",
 });
 
+export const qrFeedbackRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: "Too many QR feedback submissions. Please try again later.",
+});
+
+export const attendanceRateLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 30,
+  message: "Too many attendance attempts. Please wait a moment.",
+});
+
 export async function authenticateToken(req: AuthRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers["authorization"];
   const token = authHeader && authHeader.split(" ")[1];
@@ -136,27 +163,29 @@ export async function authenticateToken(req: AuthRequest, res: Response, next: N
     if (jti && isTokenRevoked(jti)) {
       return res.status(401).json({ error: "Token has been revoked" });
     }
-    const user: NonNullable<AuthRequest["user"]> = {
-      id: decoded?.id || decoded?._id || decoded?.userId || "",
-      email: decoded?.email || "",
-      role: decoded?.role || "",
-      name: decoded?.name || "",
+    const tokenUserId = decoded?.id || decoded?._id || decoded?.userId || "";
+    const tokenEmail = decoded?.email || "";
+
+    const dbUser = tokenUserId
+      ? await UserModel.findById(tokenUserId).select("_id email role name status").lean()
+      : tokenEmail
+        ? await UserModel.findOne({ email: tokenEmail }).select("_id email role name status").lean()
+        : null;
+
+    if (!dbUser) {
+      return res.status(401).json({ error: "User account no longer exists" });
+    }
+
+    if ((dbUser as any).status && (dbUser as any).status !== "active") {
+      return res.status(403).json({ error: "Your account has been suspended or deactivated" });
+    }
+
+    req.user = {
+      id: (dbUser as any)._id.toString(),
+      email: (dbUser as any).email,
+      role: (dbUser as any).role,
+      name: (dbUser as any).name,
     };
-
-    if (!user.id && user.email) {
-      const dbUser = await storage.getUserByEmail(user.email);
-      if (dbUser) {
-        user.id = (dbUser as any).id || (dbUser as any)._id || "";
-        user.role = user.role || (dbUser as any).role || "";
-        user.name = user.name || (dbUser as any).name || "";
-      }
-    }
-
-    if (!user.id) {
-      return res.status(403).json({ error: "Invalid or expired token" });
-    }
-
-    req.user = user;
     req.tokenJti = jti || undefined;
     req.tokenExp = typeof decoded?.exp === "number" ? decoded.exp : undefined;
     next();
@@ -175,12 +204,13 @@ export function requireRole(...roles: string[]) {
   };
 }
 
-export async function getTeacherId(user: { id: string; name: string }): Promise<string> {
+export async function getTeacherId(user: { id: string; name: string; role?: string }): Promise<string | null> {
   const teacherRow =
     (await storage.getTeacher(user.id)) ||
     (await storage.getTeacherByName(user.name)) ||
     (await storage.getTeacherByLooseName(user.name));
-  return teacherRow?.id || user.id;
+  if (teacherRow?.id) return teacherRow.id;
+  return user.role === "teacher" ? user.id : null;
 }
 
 export async function recordAuditLog(
