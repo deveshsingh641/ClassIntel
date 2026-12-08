@@ -50,6 +50,12 @@ const feedbackSchema = new Schema(
     isAnonymous: { type: Boolean, default: false },
     isQrFeedback: { type: Boolean, default: false },
     rating: { type: Number, required: true },
+    rubric: {
+      clarity: { type: Number },
+      pacing: { type: Number },
+      examples: { type: Number },
+      support: { type: Number },
+    },
     comment: { type: String },
     subject: { type: String },
     createdAt: { type: Date, default: Date.now },
@@ -488,6 +494,12 @@ export type InsertFeedback = {
   isAnonymous?: boolean;
   isQrFeedback?: boolean;
   rating: number;
+  rubric?: {
+    clarity?: number;
+    pacing?: number;
+    examples?: number;
+    support?: number;
+  };
   comment?: string | null;
   subject?: string | null;
 };
@@ -580,6 +592,14 @@ export const insertFeedbackSchema = z.object({
   isAnonymous: z.boolean().optional(),
   // Accept numeric strings from forms and coerce them to finite integers 1-5
   rating: z.coerce.number().int().min(1).max(5),
+  rubric: z
+    .object({
+      clarity: z.coerce.number().int().min(1).max(5).optional(),
+      pacing: z.coerce.number().int().min(1).max(5).optional(),
+      examples: z.coerce.number().int().min(1).max(5).optional(),
+      support: z.coerce.number().int().min(1).max(5).optional(),
+    })
+    .optional(),
   comment: z.string().optional().nullable(),
   subject: z.string().optional().nullable(),
 });

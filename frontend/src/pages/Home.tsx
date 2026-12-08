@@ -337,10 +337,10 @@ export default function Home() {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
             <div>
               <p className="text-xs font-mono uppercase tracking-wider text-primary font-semibold mb-2">
-                Live Directory Telemetry
+                Institutional Benchmarks
               </p>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                Recent Activity &amp; Faculty Rankings
+                Recent Evaluations &amp; Faculty Benchmarks
               </h2>
             </div>
             <Link href="/login">

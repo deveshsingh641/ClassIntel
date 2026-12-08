@@ -27,17 +27,32 @@ export interface TeacherData {
   totalFeedback: number;
 }
 
+export interface RubricScores {
+  clarity?: number;
+  pacing?: number;
+  examples?: number;
+  support?: number;
+}
+
 interface FeedbackFormProps {
   teacher: TeacherData | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (teacherId: string, rating: number, comment: string, anonymous: boolean, doubt?: string) => void;
+  onSubmit: (
+    teacherId: string,
+    rating: number,
+    comment: string,
+    anonymous: boolean,
+    doubt?: string,
+    rubric?: RubricScores
+  ) => void;
   isSubmitting?: boolean;
 }
 
 export function FeedbackForm({ teacher, open, onOpenChange, onSubmit, isSubmitting = false }: FeedbackFormProps) {
   const { toast } = useToast();
   const [rating, setRating] = useState(0);
+  const [rubric, setRubric] = useState<RubricScores>({});
   const [comment, setComment] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [doubt, setDoubt] = useState("");
@@ -47,6 +62,7 @@ export function FeedbackForm({ teacher, open, onOpenChange, onSubmit, isSubmitti
   useEffect(() => {
     if (!open) {
       setRating(0);
+      setRubric({});
       setComment("");
       setIsAnonymous(false);
       setDoubt("");
@@ -58,6 +74,8 @@ export function FeedbackForm({ teacher, open, onOpenChange, onSubmit, isSubmitti
     setComment(template);
   };
 
+  const hasRubric = Object.values(rubric).some((v) => typeof v === "number" && v >= 1);
+
   const handleSubmit = async () => {
     if (!teacher || rating === 0) return;
 
@@ -68,11 +86,19 @@ export function FeedbackForm({ teacher, open, onOpenChange, onSubmit, isSubmitti
       }
     }
 
-    onSubmit(teacher.id, rating, comment, isAnonymous, doubt.trim() || undefined);
+    onSubmit(
+      teacher.id,
+      rating,
+      comment,
+      isAnonymous,
+      doubt.trim() || undefined,
+      hasRubric ? rubric : undefined
+    );
   };
 
   const handleClose = () => {
     setRating(0);
+    setRubric({});
     setComment("");
     setIsAnonymous(false);
     setDoubt("");
@@ -192,6 +218,48 @@ export function FeedbackForm({ teacher, open, onOpenChange, onSubmit, isSubmitti
                     className="min-h-[120px] resize-none"
                     data-testid="input-feedback-comment"
                   />
+                  <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-medium text-foreground">Course Rubric Criteria (Optional)</Label>
+                      <span className="text-[11px] text-muted-foreground">1 = Poor · 5 = Excellent</span>
+                    </div>
+                    <div className="space-y-2">
+                      {(
+                        [
+                          { key: "clarity", label: "Concept Clarity" },
+                          { key: "pacing", label: "Lecture Pacing" },
+                          { key: "examples", label: "Practical Examples" },
+                          { key: "support", label: "Doubt Resolution" },
+                        ] as const
+                      ).map((criterion) => (
+                        <div key={criterion.key} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="text-muted-foreground">{criterion.label}</span>
+                          <div className="flex items-center gap-1">
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <button
+                                key={n}
+                                type="button"
+                                onClick={() =>
+                                  setRubric((prev) => ({
+                                    ...prev,
+                                    [criterion.key]: prev[criterion.key] === n ? undefined : n,
+                                  }))
+                                }
+                                className={`h-6 w-6 rounded border text-[11px] font-mono transition-colors ${
+                                  rubric[criterion.key] === n
+                                    ? "bg-primary text-primary-foreground border-primary"
+                                    : "bg-background text-muted-foreground border-border hover:border-primary/40"
+                                }`}
+                              >
+                                {n}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="flex justify-end mt-2">
                     <Button
                       type="button"
@@ -246,7 +314,14 @@ export function FeedbackForm({ teacher, open, onOpenChange, onSubmit, isSubmitti
                     onClick={() => {
                       if (!teacher) return;
                       clearToxicResult();
-                      onSubmit(teacher.id, rating, comment, isAnonymous, doubt.trim() || undefined);
+                      onSubmit(
+                        teacher.id,
+                        rating,
+                        comment,
+                        isAnonymous,
+                        doubt.trim() || undefined,
+                        hasRubric ? rubric : undefined
+                      );
                     }}
                   >
                     Submit Anyway

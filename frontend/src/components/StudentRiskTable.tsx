@@ -118,7 +118,8 @@ export function StudentRiskTable({ teacherId }: StudentRiskTableProps) {
         <div className="flex items-center justify-between">
           <div>
             <CardTitle className="text-lg flex items-center gap-2">
-              ⚠️ Performance Risk Prediction
+              <AlertTriangle className="h-4 w-4 text-amber-500" />
+              Student Risk Evaluation
             </CardTitle>
             <CardDescription>AI-powered student risk assessment</CardDescription>
           </div>

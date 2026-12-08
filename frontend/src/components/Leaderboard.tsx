@@ -39,9 +39,9 @@ export function Leaderboard({ type, limit = 10, title, showRank = true, classNam
   });
 
   const defaultTitles = {
-    "top-rated": "Top Rated Teachers",
-    "most-feedback": "Most Feedback Received",
-    "most-improved": "Most Improved",
+    "top-rated": "Highest Faculty Evaluations",
+    "most-feedback": "Highest Student Participation",
+    "most-improved": "Rating Growth Leaders",
   };
 
   const displayTitle = title || defaultTitles[type];

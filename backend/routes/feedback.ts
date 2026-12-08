@@ -107,6 +107,33 @@ router.get("/feedback/teacher/:teacherId/summary", async (req, res) => {
 
     const responseRate = total > 0 ? Math.min(100, Math.round((teacherRepliedAgg / total) * 100)) : 0;
 
+    const rubricDocs = await FeedbackModel.find({
+      teacherId,
+      $or: [
+        { "rubric.clarity": { $gte: 1 } },
+        { "rubric.pacing": { $gte: 1 } },
+        { "rubric.examples": { $gte: 1 } },
+        { "rubric.support": { $gte: 1 } },
+      ],
+    })
+      .select("rubric")
+      .lean();
+
+    const avgDim = (key: "clarity" | "pacing" | "examples" | "support") => {
+      const vals = rubricDocs
+        .map((d: any) => d?.rubric?.[key])
+        .filter((v: unknown): v is number => typeof v === "number" && v >= 1 && v <= 5);
+      return vals.length > 0 ? Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2)) : null;
+    };
+
+    const rubricAverages = {
+      clarity: avgDim("clarity"),
+      pacing: avgDim("pacing"),
+      examples: avgDim("examples"),
+      support: avgDim("support"),
+      sampleCount: rubricDocs.length,
+    };
+
     res.json({
       total,
       averageRating: Number(avgRow.averageRating ?? 0),
@@ -119,6 +146,7 @@ router.get("/feedback/teacher/:teacherId/summary", async (req, res) => {
       avgCommentLength,
       ratingDistribution,
       ratingTrend,
+      rubricAverages,
     });
   } catch (error) {
     console.error("Get teacher feedback summary error:", error);
@@ -359,6 +387,7 @@ router.post("/feedback", authenticateToken, requireRole("student"), async (req: 
     const feedbackData: Parameters<typeof storage.createFeedback>[0] = {
       teacherId,
       rating: data.rating,
+      rubric: data.rubric,
       comment: data.comment || undefined,
       studentId,
       studentName: anonymous ? "Anonymous Student" : req.user!.name,

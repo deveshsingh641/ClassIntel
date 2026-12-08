@@ -63,6 +63,12 @@ export interface IStorage {
     isAnonymous?: boolean;
     isQrFeedback?: boolean;
     rating: number;
+    rubric?: {
+      clarity?: number;
+      pacing?: number;
+      examples?: number;
+      support?: number;
+    };
     comment?: string | null;
     subject?: string | null;
   }): Promise<Feedback>;
@@ -315,6 +321,12 @@ export class DatabaseStorage implements IStorage {
         isAnonymous?: boolean;
         isQrFeedback?: boolean;
         rating: number;
+        rubric?: {
+          clarity?: number;
+          pacing?: number;
+          examples?: number;
+          support?: number;
+        };
         comment?: string | null;
         subject?: string | null;
       }): Promise<Feedback> {

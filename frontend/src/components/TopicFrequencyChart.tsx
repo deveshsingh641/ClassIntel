@@ -1,6 +1,7 @@
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Search, AlertTriangle } from "lucide-react";
 
 interface TopicFrequency {
   topic: string;
@@ -41,7 +42,10 @@ export function TopicFrequencyChart({ data, isLoading }: TopicFrequencyChartProp
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">🔍 Weak Topic Detection</CardTitle>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Search className="h-4 w-4 text-primary" />
+            Weak Topic Detection
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="h-64 flex items-center justify-center">
@@ -56,7 +60,10 @@ export function TopicFrequencyChart({ data, isLoading }: TopicFrequencyChartProp
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">🔍 Weak Topic Detection</CardTitle>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Search className="h-4 w-4 text-primary" />
+            Weak Topic Detection
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-muted-foreground text-center py-8">No topics detected yet</p>
@@ -77,7 +84,8 @@ export function TopicFrequencyChart({ data, isLoading }: TopicFrequencyChartProp
     <Card>
       <CardHeader>
         <CardTitle className="text-lg flex items-center gap-2">
-          🔍 Weak Topic Detection
+          <Search className="h-4 w-4 text-primary" />
+          Weak Topic Detection
           <Badge variant="outline" className="ml-auto">{data.topicsDetected} topics found</Badge>
         </CardTitle>
         <CardDescription>
@@ -114,7 +122,10 @@ export function TopicFrequencyChart({ data, isLoading }: TopicFrequencyChartProp
 
         {data.weakAreas.length > 0 && (
           <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-950/30 rounded-lg">
-            <p className="text-sm font-medium text-amber-800 dark:text-amber-300 mb-2">⚠️ Key Areas Needing Attention:</p>
+            <p className="text-sm font-medium text-amber-800 dark:text-amber-300 mb-2 flex items-center gap-1.5">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              Key Areas Needing Attention:
+            </p>
             <div className="flex flex-wrap gap-2">
               {data.weakAreas.map((area, i) => (
                 <Badge key={i} variant="outline" className="border-amber-400 text-amber-700 dark:text-amber-300">

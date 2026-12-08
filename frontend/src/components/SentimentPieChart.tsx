@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Smile, Frown, Meh } from "lucide-react";
+import { Smile, Frown, Meh, BarChart3 } from "lucide-react";
 
 interface SentimentData {
   aggregate: {
@@ -33,9 +33,9 @@ export function SentimentPieChart({ data, isLoading }: SentimentPieChartProps) {
     if (!data?.aggregate) return [];
     const { positive, negative, neutral } = data.aggregate;
     return [
-      { name: "Positive", value: positive, color: COLORS.positive, percent: data.aggregate.positivePercent },
-      { name: "Negative", value: negative, color: COLORS.negative, percent: data.aggregate.negativePercent },
-      { name: "Neutral", value: neutral, color: COLORS.neutral, percent: data.aggregate.neutralPercent },
+      { name: "Positive", value: positive, color: COLORS.positive, pct: data.aggregate.positivePercent },
+      { name: "Negative", value: negative, color: COLORS.negative, pct: data.aggregate.negativePercent },
+      { name: "Neutral", value: neutral, color: COLORS.neutral, pct: data.aggregate.neutralPercent },
     ].filter(d => d.value > 0);
   }, [data]);
 
@@ -43,7 +43,10 @@ export function SentimentPieChart({ data, isLoading }: SentimentPieChartProps) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">📊 Sentiment Analysis</CardTitle>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <BarChart3 className="h-4 w-4 text-primary" />
+            Sentiment Analysis
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="h-64 flex items-center justify-center">
@@ -58,7 +61,10 @@ export function SentimentPieChart({ data, isLoading }: SentimentPieChartProps) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">📊 Sentiment Analysis</CardTitle>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <BarChart3 className="h-4 w-4 text-primary" />
+            Sentiment Analysis
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-muted-foreground text-center py-8">No feedback data available for analysis</p>
@@ -78,7 +84,8 @@ export function SentimentPieChart({ data, isLoading }: SentimentPieChartProps) {
     <Card>
       <CardHeader>
         <CardTitle className="text-lg flex items-center gap-2">
-          📊 Sentiment Analysis
+          <BarChart3 className="h-4 w-4 text-primary" />
+          Sentiment Analysis
           <Badge variant={dominant === "positive" ? "default" : dominant === "negative" ? "destructive" : "secondary"} className="ml-2">
             {dominant === "positive" && <Smile className="h-3 w-3 mr-1" />}
             {dominant === "negative" && <Frown className="h-3 w-3 mr-1" />}
@@ -104,7 +111,7 @@ export function SentimentPieChart({ data, isLoading }: SentimentPieChartProps) {
                   outerRadius={72}
                   paddingAngle={3}
                   dataKey="value"
-                  label={({ name, percent }) => `${name} ${Math.round((percent ?? 0) * 100)}%`}
+                  label={({ name, payload }) => `${name} ${Math.round(payload?.pct ?? 0)}%`}
                   labelLine={false}
                 >
                   {chartData.map((entry, idx) => (

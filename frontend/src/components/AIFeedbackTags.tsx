@@ -10,16 +10,16 @@ interface AIFeedbackTagsProps {
   existingCategories?: string[];
 }
 
-const categoryStyles: Record<string, { emoji: string; color: string }> = {
-  "teaching-style": { emoji: "🎓", color: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200" },
-  "content-clarity": { emoji: "🔍", color: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200" },
-  engagement: { emoji: "💬", color: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200" },
-  pace: { emoji: "⏱️", color: "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200" },
-  assessment: { emoji: "📝", color: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200" },
-  communication: { emoji: "🗣️", color: "bg-cyan-100 text-cyan-800 dark:bg-cyan-900 dark:text-cyan-200" },
-  resources: { emoji: "📖", color: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200" },
-  support: { emoji: "🤝", color: "bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200" },
-  general: { emoji: "📌", color: "bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200" },
+const categoryColors: Record<string, string> = {
+  "teaching-style": "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20",
+  "content-clarity": "bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20",
+  engagement: "bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20",
+  pace: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20",
+  assessment: "bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20",
+  communication: "bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20",
+  resources: "bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-500/20",
+  support: "bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20",
+  general: "bg-muted text-muted-foreground border border-border",
 };
 
 export function AIFeedbackTags({ feedbackId, existingCategories }: AIFeedbackTagsProps) {
@@ -70,14 +70,14 @@ export function AIFeedbackTags({ feedbackId, existingCategories }: AIFeedbackTag
   return (
     <div className="flex flex-wrap gap-1 mt-1">
       {categories.map((cat) => {
-        const style = categoryStyles[cat] || categoryStyles.general;
+        const badgeColor = categoryColors[cat] || categoryColors.general;
         return (
           <Badge
             key={cat}
             variant="secondary"
-            className={`text-[10px] px-1.5 py-0 ${style.color}`}
+            className={`text-[10px] px-1.5 py-0 font-medium ${badgeColor}`}
           >
-            {style.emoji} {cat}
+            {cat.replace(/-/g, " ")}
           </Badge>
         );
       })}

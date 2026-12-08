@@ -26,30 +26,27 @@ interface AIPredictiveTrendProps {
 const trendConfig = {
   improving: {
     icon: TrendingUp,
-    color: "text-green-600",
-    bg: "from-green-50 to-emerald-50 dark:from-green-950/50 dark:to-emerald-950/50",
-    border: "border-green-200 dark:border-green-800",
-    badge: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
+    color: "text-teal-600 dark:text-teal-400",
+    bg: "from-muted/40 to-muted/20",
+    border: "border-border",
+    badge: "bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20",
     label: "Improving",
-    emoji: "📈",
   },
   declining: {
     icon: TrendingDown,
-    color: "text-red-600",
-    bg: "from-red-50 to-orange-50 dark:from-red-950/50 dark:to-orange-950/50",
-    border: "border-red-200 dark:border-red-800",
-    badge: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200",
+    color: "text-rose-600 dark:text-rose-400",
+    bg: "from-rose-500/5 to-rose-500/10",
+    border: "border-rose-500/30",
+    badge: "bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20",
     label: "Needs Attention",
-    emoji: "📉",
   },
   stable: {
     icon: Minus,
     color: "text-primary",
-    bg: "from-muted/40 to-muted/20 dark:from-muted/30 dark:to-muted/10",
+    bg: "from-muted/40 to-muted/20",
     border: "border-border",
     badge: "bg-secondary text-secondary-foreground",
     label: "Stable",
-    emoji: "➡️",
   },
 };
 
@@ -81,7 +78,7 @@ export function AIPredictiveTrend({ teacherId }: AIPredictiveTrendProps) {
     return (
       <Card>
         <CardContent className="p-4 flex items-center gap-3 text-xs text-muted-foreground">
-          <Brain className="h-4 w-4 text-emerald-500 shrink-0" />
+          <Brain className="h-4 w-4 text-primary shrink-0" />
           <span>{prediction?.reasoning || "Collect at least 2 feedback entries to unlock rating trend predictions."}</span>
         </CardContent>
       </Card>
@@ -97,7 +94,7 @@ export function AIPredictiveTrend({ teacherId }: AIPredictiveTrendProps) {
       <div className={`bg-gradient-to-r ${config.bg} px-4 py-3`}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Brain className="h-4 w-4 text-emerald-500" />
+            <Brain className="h-4 w-4 text-primary" />
             <span className="text-xs font-semibold">AI Rating Prediction</span>
           </div>
           <Badge variant="secondary" className={config.badge}>

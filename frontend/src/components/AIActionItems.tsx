@@ -48,19 +48,6 @@ const priorityConfig = {
   },
 };
 
-const categoryEmoji: Record<string, string> = {
-  "teaching-style": "🎓",
-  engagement: "💬",
-  content: "📚",
-  communication: "🗣️",
-  assessment: "📝",
-  "content-clarity": "🔍",
-  pace: "⏱️",
-  resources: "📖",
-  support: "🤝",
-  general: "📌",
-};
-
 export function AIActionItems({ teacherId }: AIActionItemsProps) {
   const { toast } = useToast();
 
@@ -144,11 +131,11 @@ export function AIActionItems({ teacherId }: AIActionItemsProps) {
             <p className="text-sm text-muted-foreground mb-3">
               AI will analyze all your feedback and create specific, actionable improvement steps with priorities.
             </p>
-            <ul className="text-xs text-muted-foreground text-left max-w-md mx-auto space-y-1 mb-4">
-              <li>🎯 Specific improvement steps based on student feedback</li>
-              <li>🔥 Priority levels (high, medium, low)</li>
-              <li>📂 Categorized by area (engagement, content, teaching style)</li>
-              <li>✅ Track your progress on each item</li>
+            <ul className="text-xs text-muted-foreground text-left max-w-md mx-auto space-y-1.5 mb-4 list-disc list-inside">
+              <li>Specific improvement steps based on student feedback</li>
+              <li>Priority levels (high, medium, low)</li>
+              <li>Categorized by area (engagement, content, teaching style)</li>
+              <li>Track progress on each action item</li>
             </ul>
           </div>
           <Button
@@ -197,7 +184,6 @@ export function AIActionItems({ teacherId }: AIActionItemsProps) {
         {pendingItems.map((item) => {
           const config = priorityConfig[item.priority] || priorityConfig.medium;
           const PriorityIcon = config.icon;
-          const emoji = categoryEmoji[item.category] || "📌";
 
           return (
             <div
@@ -211,8 +197,8 @@ export function AIActionItems({ teacherId }: AIActionItemsProps) {
                       <PriorityIcon className="h-3 w-3 mr-1" />
                       {config.label}
                     </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {emoji} {item.category}
+                    <span className="text-xs text-muted-foreground capitalize">
+                      {item.category.replace(/-/g, " ")}
                     </span>
                   </div>
                   <p className="text-sm font-medium">{item.action}</p>

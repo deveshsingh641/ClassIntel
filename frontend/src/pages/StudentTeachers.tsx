@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { Link } from "wouter";
 import { TeacherCard } from "@/components/TeacherCard";
-import { FeedbackForm } from "@/components/FeedbackForm";
+import { FeedbackForm, type RubricScores } from "@/components/FeedbackForm";
 import { Confetti } from "@/components/Confetti";
 import { ExportButton } from "@/components/ExportButton";
 import { AdvancedSearch, type SearchFilters } from "@/components/AdvancedSearch";
@@ -137,6 +137,7 @@ export default function StudentTeachers() {
       comment: string;
       anonymous?: boolean;
       doubt?: string;
+      rubric?: RubricScores;
     }) => {
       const payload = {
         teacherId: data.teacherId,
@@ -144,6 +145,7 @@ export default function StudentTeachers() {
         comment: data.comment,
         isAnonymous: !!data.anonymous,
         doubt: data.doubt,
+        rubric: data.rubric,
       };
       const res = await apiRequest("POST", "/api/feedback", payload);
       return res.json();
@@ -160,8 +162,8 @@ export default function StudentTeachers() {
       setTimeout(() => setShowConfetti(false), 3000);
       setFeedbackDialogOpen(false);
       toast({
-        title: "🎉 Feedback submitted!",
-        description: "Thank you for your feedback.",
+        title: "Feedback submitted",
+        description: "Thank you for sharing your evaluation.",
       });
     },
     onError: (error: Error) => {
@@ -233,9 +235,10 @@ export default function StudentTeachers() {
     rating: number,
     comment: string,
     anonymous: boolean,
-    doubt?: string
+    doubt?: string,
+    rubric?: RubricScores
   ) => {
-    feedbackMutation.mutate({ teacherId, rating, comment, anonymous, doubt });
+    feedbackMutation.mutate({ teacherId, rating, comment, anonymous, doubt, rubric });
   };
 
   if (teachersError) {

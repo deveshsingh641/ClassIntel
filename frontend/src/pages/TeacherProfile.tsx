@@ -1,18 +1,19 @@
 import { useParams, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { QRCodeSVG } from "qrcode.react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import { Star, MessageSquare, TrendingUp, Award, Calendar, Edit, Clock, Mail, BookOpen, User, BarChart3, Activity, Target, Zap, ThumbsUp, QrCode } from "lucide-react";
+import { Star, MessageSquare, TrendingUp, Award, Calendar, Edit, Clock, Mail, BookOpen, User, BarChart3, Activity, Target, Zap, ThumbsUp, QrCode, Copy, Download, Check } from "lucide-react";
 import { SkillBadges } from "@/components/SkillBadges";
 import { RatingProgress } from "@/components/ProgressBar";
 import { FeedbackDetailModal } from "@/components/FeedbackDetailModal";
 import { TeacherAISummary } from "@/components/TeacherAISummary";
 import { useAuth } from "@/contexts/AuthContext";
 import type { Teacher, Feedback } from "@shared/schema";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -33,6 +34,13 @@ interface FeedbackSummaryResponse {
   avgCommentLength: number;
   ratingDistribution: Array<{ rating: number; count: number }>;
   ratingTrend: number;
+  rubricAverages?: {
+    clarity: number | null;
+    pacing: number | null;
+    examples: number | null;
+    support: number | null;
+    sampleCount: number;
+  };
 }
 
 interface FeedbackPagedResponse {
@@ -48,6 +56,8 @@ export default function TeacherProfile() {
   const { user } = useAuth();
   const [selectedFeedback, setSelectedFeedback] = useState<Feedback | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [copiedQr, setCopiedQr] = useState(false);
+  const qrContainerRef = useRef<HTMLDivElement>(null);
 
   const { data: teacher, isLoading: teacherLoading } = useQuery<Teacher>({
     queryKey: [`/api/teachers/${id}`],
@@ -264,27 +274,78 @@ export default function TeacherProfile() {
 
         {/* Enhanced Stats Cards */}
         <div className="space-y-4">
-          <Card className="hover-lift animate-slideInDown">
+          <Card className="bg-card border-border">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium flex items-center gap-2">
-                <QrCode className="h-4 w-4" />
-                QR Quick Feedback Link
+                <QrCode className="h-4 w-4 text-primary" />
+                Classroom QR Evaluation Card
               </CardTitle>
             </CardHeader>
-            <CardContent>
-              <p className="text-xs text-muted-foreground mb-2">
-                Share this link as a QR code or short URL so students can give fast feedback for this teacher without logging in.
+            <CardContent className="space-y-3">
+              <p className="text-xs text-muted-foreground">
+                Display this QR code on lecture slides for instant, anonymous student feedback without login.
               </p>
-              <div className="rounded-md border border-dashed border-muted p-2 bg-muted/30">
-                <p className="text-[11px] break-all font-mono">
+              <div className="flex flex-col items-center gap-3 rounded-lg border border-border bg-muted/20 p-4">
+                <div ref={qrContainerRef} className="rounded-lg bg-white p-2.5 border border-border shadow-2xs">
+                  <QRCodeSVG
+                    value={
+                      typeof window !== "undefined"
+                        ? `${window.location.origin}/qr-feedback/${teacherIdForLink}`
+                        : `/qr-feedback/${teacherIdForLink}`
+                    }
+                    size={124}
+                    level="M"
+                    includeMargin={false}
+                  />
+                </div>
+                <p className="text-[11px] break-all font-mono text-muted-foreground text-center">
                   {typeof window !== "undefined"
                     ? `${window.location.origin}/qr-feedback/${teacherIdForLink}`
                     : `/qr-feedback/${teacherIdForLink}`}
                 </p>
+                <div className="flex w-full gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="flex-1 h-8 text-xs gap-1.5"
+                    onClick={async () => {
+                      const url = `${window.location.origin}/qr-feedback/${teacherIdForLink}`;
+                      await navigator.clipboard?.writeText(url).catch(() => {});
+                      setCopiedQr(true);
+                      setTimeout(() => setCopiedQr(false), 2000);
+                    }}
+                  >
+                    {copiedQr ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedQr ? "Copied" : "Copy Link"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="flex-1 h-8 text-xs gap-1.5"
+                    onClick={() => {
+                      const svg = qrContainerRef.current?.querySelector("svg");
+                      if (!svg) return;
+                      const serializer = new XMLSerializer();
+                      const source = serializer.serializeToString(svg);
+                      const blob = new Blob([source], { type: "image/svg+xml;charset=utf-8" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `${(teacher.name || "faculty").toLowerCase().replace(/\s+/g, "-")}-qr.svg`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Save QR SVG
+                  </Button>
+                </div>
               </div>
-              <div className="mt-3">
-                <p className="text-3xl font-bold animate-fadeScale">{totalFeedbackCount}</p>
-                <p className="text-xs text-muted-foreground">total submissions</p>
+              <div className="pt-1">
+                <p className="text-2xl font-bold font-mono tabular-nums">{totalFeedbackCount}</p>
+                <p className="text-xs text-muted-foreground">total evaluations logged</p>
               </div>
             </CardContent>
           </Card>
@@ -407,6 +468,34 @@ export default function TeacherProfile() {
             })}
           </div>
           
+          {/* Course Evaluation Rubric Breakdown */}
+          {feedbackSummary?.rubricAverages && feedbackSummary.rubricAverages.sampleCount > 0 && (
+            <div className="mt-6 pt-6 border-t border-border space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-semibold">Course Evaluation Criteria</h4>
+                <span className="text-xs text-muted-foreground font-mono">
+                  Based on {feedbackSummary.rubricAverages.sampleCount} rubric review{feedbackSummary.rubricAverages.sampleCount === 1 ? "" : "s"}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  { label: "Concept Clarity", val: feedbackSummary.rubricAverages.clarity },
+                  { label: "Lecture Pacing", val: feedbackSummary.rubricAverages.pacing },
+                  { label: "Practical Examples", val: feedbackSummary.rubricAverages.examples },
+                  { label: "Doubt Resolution", val: feedbackSummary.rubricAverages.support },
+                ].map((item) => (
+                  <div key={item.label} className="rounded-lg border border-border bg-muted/30 p-3">
+                    <p className="text-xs text-muted-foreground">{item.label}</p>
+                    <p className="text-xl font-bold font-mono tabular-nums mt-0.5">
+                      {item.val != null ? item.val.toFixed(1) : "—"}
+                      <span className="text-xs font-normal text-muted-foreground"> / 5.0</span>
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Summary Stats */}
           {totalFeedbackCount > 0 && (
             <div className="mt-6 pt-6 border-t grid grid-cols-2 md:grid-cols-4 gap-4">

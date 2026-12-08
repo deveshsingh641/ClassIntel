@@ -108,12 +108,12 @@ export function AIWeeklyDigest({ teacherId }: AIWeeklyDigestProps) {
             <p className="text-sm text-muted-foreground mb-3">
               Get a weekly AI-powered performance digest with trends, strengths, and focus areas.
             </p>
-            <ul className="text-xs text-muted-foreground text-left max-w-md mx-auto space-y-1 mb-4">
-              <li>📊 Rating trend analysis</li>
-              <li>💪 Your top strengths this week</li>
-              <li>🎯 Areas to focus on</li>
-              <li>💬 Student engagement insights</li>
-              <li>🌟 Personalized motivation</li>
+            <ul className="text-xs text-muted-foreground text-left max-w-md mx-auto space-y-1.5 mb-4 list-disc list-inside">
+              <li>Rating trend analysis</li>
+              <li>Key teaching strengths this week</li>
+              <li>Areas requiring follow-up</li>
+              <li>Student engagement insights</li>
+              <li>Actionable teaching recommendations</li>
             </ul>
           </div>
           <Button

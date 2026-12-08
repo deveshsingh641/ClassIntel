@@ -100,8 +100,8 @@ export default function AchievementsPage() {
       if (data.newlyUnlocked?.length > 0) {
         setShowConfetti(true);
         toast({
-          title: `🎉 ${data.newlyUnlocked.length} new badge${data.newlyUnlocked.length > 1 ? "s" : ""} unlocked!`,
-          description: data.newlyUnlocked.map((a: any) => `${a.icon} ${a.title}`).join(", "),
+          title: `${data.newlyUnlocked.length} new milestone${data.newlyUnlocked.length > 1 ? "s" : ""} unlocked`,
+          description: data.newlyUnlocked.map((a: any) => a.title).join(", "),
         });
       } else if (manual) {
         toast({ title: "All caught up!", description: "No new badges unlocked right now. Keep engaging!" });

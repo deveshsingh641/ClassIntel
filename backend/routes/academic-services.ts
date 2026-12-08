@@ -203,7 +203,7 @@ router.get("/ai/teacher-summary/:id", async (req, res) => {
     const summary = await storage.getLatestTeacherSummary(teacherId);
 
     if (!summary) {
-      return res.status(404).json({ error: "No summary available" });
+      return res.json(null);
     }
 
     res.json({

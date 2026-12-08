@@ -5,7 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
-import { Navbar } from "@/components/Navbar";
+import { AppShell } from "@/components/AppShell";
 import { DatabaseStatusAlert } from "@/components/DatabaseStatusAlert";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import NotFound from "@/pages/not-found";
@@ -217,13 +217,12 @@ function App() {
       <ThemeProvider>
         <AuthProvider>
           <TooltipProvider>
-            <div className="min-h-screen bg-transparent">
-              <Navbar />
+            <AppShell>
               <ErrorBoundary>
                 <Router />
               </ErrorBoundary>
               <DatabaseStatusAlert />
-            </div>
+            </AppShell>
             <Toaster />
           </TooltipProvider>
         </AuthProvider>

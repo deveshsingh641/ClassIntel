@@ -261,7 +261,7 @@ function OverviewTab({ stats }: { stats: any }) {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{d.question}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {d.status === "answered" ? "✅ Answered" : "⏳ Awaiting reply"}
+                      {d.status === "answered" ? "Answered" : "Awaiting faculty reply"}
                     </p>
                   </div>
                 </div>
@@ -384,7 +384,7 @@ function AttendanceTab() {
             <p className="text-sm text-muted-foreground font-medium">Overall Attendance</p>
             <p className="text-4xl font-bold mt-1"><AnimatedNumber value={overallPercent} suffix="%" /></p>
             <p className="text-xs text-muted-foreground mt-2">
-              {overallPercent >= 75 ? "✅ Above required threshold" : "⚠️ Below 75% minimum"}
+              {overallPercent >= 75 ? "Meets 75% attendance threshold" : "Below 75% minimum requirement"}
             </p>
           </div>
           <CircularProgress value={overallPercent} size={90} strokeWidth={10}

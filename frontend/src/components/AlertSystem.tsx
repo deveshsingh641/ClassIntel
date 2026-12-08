@@ -100,7 +100,7 @@ export function AlertSystem({ teacherId }: AlertSystemProps) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-muted-foreground text-center py-4 text-sm">No alerts at this time. All clear! ✅</p>
+          <p className="text-muted-foreground text-center py-4 text-sm">No active alerts at this time.</p>
         </CardContent>
       </Card>
     );

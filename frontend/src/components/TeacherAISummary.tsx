@@ -56,7 +56,7 @@ export function TeacherAISummary({ teacherId }: TeacherAISummaryProps) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-emerald-500" />
+            <Sparkles className="h-5 w-5 text-primary" />
             AI-Generated Summary
           </CardTitle>
         </CardHeader>
@@ -84,11 +84,11 @@ export function TeacherAISummary({ teacherId }: TeacherAISummaryProps) {
             <p className="text-sm text-muted-foreground mb-4">
               Generate an AI-powered summary of all feedback for this teacher using advanced natural language processing.
             </p>
-            <ul className="text-xs text-muted-foreground text-left max-w-md mx-auto space-y-1 mb-4">
-              <li>✨ Comprehensive feedback analysis</li>
-              <li>💪 Key strengths identification</li>
-              <li>📈 Areas for improvement</li>
-              <li>🎯 Overall sentiment analysis</li>
+            <ul className="text-xs text-muted-foreground text-left max-w-md mx-auto space-y-1.5 mb-4 list-disc list-inside">
+              <li>Comprehensive feedback analysis</li>
+              <li>Key teaching strengths identification</li>
+              <li>Areas for instructional improvement</li>
+              <li>Overall sentiment distribution</li>
             </ul>
           </div>
           {canGenerate && (

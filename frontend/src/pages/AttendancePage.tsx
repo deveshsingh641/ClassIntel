@@ -410,7 +410,7 @@ function TeacherAttendance() {
                       <tr key={r._id || r.id} className="border-b hover:bg-muted/30">
                         <td className="p-3 font-medium">{r.studentName}</td>
                         <td className="p-3">
-                          <Badge variant="outline">{r.method === "passcode" ? "🔑 Passcode" : r.method}</Badge>
+                          <Badge variant="outline">{r.method === "passcode" ? "Session PIN" : r.method}</Badge>
                         </td>
                         <td className="p-3 text-sm">{new Date(r.markedAt).toLocaleTimeString()}</td>
                         <td className="p-3">
