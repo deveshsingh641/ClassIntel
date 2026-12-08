@@ -79,9 +79,9 @@ export function AIWeeklyDigest({ teacherId }: AIWeeklyDigestProps) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <CalendarDays className="h-5 w-5 text-green-600" />
-            AI Weekly Digest
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <CalendarDays className="h-4 w-4 text-primary" />
+            Weekly Digest
           </CardTitle>
         </CardHeader>
         <CardContent className="flex items-center justify-center py-8">
@@ -93,17 +93,17 @@ export function AIWeeklyDigest({ teacherId }: AIWeeklyDigestProps) {
 
   if (!digest) {
     return (
-      <Card className="border-2 border-dashed">
+      <Card className="border-dashed border-border">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <CalendarDays className="h-5 w-5 text-green-600" />
-            AI Weekly Digest
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <CalendarDays className="h-4 w-4 text-primary" />
+            Weekly Digest
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="text-center py-4">
-            <div className="w-14 h-14 mx-auto mb-3 bg-gradient-to-br from-green-500 to-teal-600 rounded-full flex items-center justify-center">
-              <CalendarDays className="h-7 w-7 text-white" />
+            <div className="w-12 h-12 mx-auto mb-3 border border-border bg-muted/50 rounded-xl flex items-center justify-center">
+              <CalendarDays className="h-6 w-6 text-primary" />
             </div>
             <p className="text-sm text-muted-foreground mb-3">
               Get a weekly AI-powered performance digest with trends, strengths, and focus areas.
@@ -119,7 +119,7 @@ export function AIWeeklyDigest({ teacherId }: AIWeeklyDigestProps) {
           <Button
             onClick={() => generateMutation.mutate()}
             disabled={generateMutation.isPending}
-            className="w-full bg-gradient-to-r from-green-500 to-teal-600 hover:from-green-600 hover:to-teal-700"
+            className="w-full"
           >
             {generateMutation.isPending ? (
               <>
@@ -142,12 +142,12 @@ export function AIWeeklyDigest({ teacherId }: AIWeeklyDigestProps) {
   const TrendIcon = trend.icon;
 
   return (
-    <Card className="border-2 border-green-200 dark:border-green-900">
-      <CardHeader className="bg-gradient-to-r from-green-50 to-teal-50 dark:from-green-950 dark:to-teal-950">
+    <Card className="border-border bg-card">
+      <CardHeader className="border-b border-border bg-muted/30">
         <div className="flex items-center justify-between">
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <CalendarDays className="h-5 w-5 text-green-600" />
-            AI Weekly Digest
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <CalendarDays className="h-4 w-4 text-primary" />
+            Weekly Digest
           </CardTitle>
           <Badge variant="secondary" className={`${trend.bg} ${trend.color}`}>
             <TrendIcon className="h-3 w-3 mr-1" />
@@ -158,7 +158,7 @@ export function AIWeeklyDigest({ teacherId }: AIWeeklyDigestProps) {
       <CardContent className="space-y-4 pt-4">
         {/* Headline */}
         <div className="text-center">
-          <h3 className="text-lg font-bold bg-gradient-to-r from-green-600 to-teal-600 bg-clip-text text-transparent">
+          <h3 className="text-base font-semibold text-foreground">
             {digest.headline}
           </h3>
         </div>

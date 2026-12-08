@@ -18,10 +18,10 @@ function getHeaders() {
 }
 
 const rarityConfig = {
-  common:    { label: "Common",    color: "from-slate-400 to-slate-500",   glow: "shadow-slate-500/20" },
-  uncommon:  { label: "Uncommon",  color: "from-emerald-400 to-green-500",  glow: "shadow-emerald-500/30" },
-  rare:      { label: "Rare",      color: "from-blue-400 to-indigo-500",    glow: "shadow-blue-500/30" },
-  legendary: { label: "Legendary", color: "from-amber-400 to-orange-500",   glow: "shadow-amber-500/40" },
+  common:    { label: "Common",    color: "from-slate-400 to-slate-500",   glow: "shadow-slate-500/15" },
+  uncommon:  { label: "Uncommon",  color: "from-blue-400 to-indigo-500",   glow: "shadow-blue-500/20" },
+  rare:      { label: "Rare",      color: "from-indigo-400 to-violet-500", glow: "shadow-indigo-500/25" },
+  legendary: { label: "Legendary", color: "from-amber-400 to-orange-500",  glow: "shadow-amber-500/30" },
 };
 
 function AchievementCard({ achievement }: { achievement: any }) {
@@ -139,26 +139,26 @@ export default function AchievementsPage() {
       {showConfetti && <Confetti active={showConfetti} onComplete={handleConfettiComplete} />}
 
       {/* Header */}
-      <div className="glass-card rounded-3xl p-6 border border-amber-500/20 bg-gradient-to-br from-amber-500/5 to-orange-500/5">
+      <div className="rounded-xl p-6 border border-border bg-card shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4">
           <div className="flex items-center gap-4 flex-1">
-            <div className="h-16 w-16 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-lg shadow-amber-500/30">
-              <Trophy className="h-8 w-8 text-white" />
+            <div className="h-12 w-12 rounded-lg border border-border bg-muted/50 flex items-center justify-center">
+              <Trophy className="h-6 w-6 text-primary" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold">Achievements</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Achievements</h1>
               <p className="text-sm text-muted-foreground">
                 {unlocked.length} of {total} badges unlocked
               </p>
               <div className="flex items-center gap-3 mt-2">
                 <Progress value={progress} className="w-40 h-2" />
-                <span className="text-sm font-medium text-amber-500">{progress}%</span>
+                <span className="text-sm font-mono font-medium text-primary">{progress}%</span>
               </div>
             </div>
           </div>
           {user?.role === "student" && (
-            <Button variant="outline" className="gap-2 border-amber-500/30 hover:bg-amber-500/10" onClick={() => evaluateMut.mutate(true)} disabled={evaluateMut.isPending}>
-              <Zap className="h-4 w-4 text-amber-500" />
+            <Button variant="outline" className="gap-2" onClick={() => evaluateMut.mutate(true)} disabled={evaluateMut.isPending}>
+              <Zap className="h-4 w-4 text-primary" />
               {evaluateMut.isPending ? "Checking..." : "Check Progress"}
             </Button>
           )}
@@ -168,16 +168,15 @@ export default function AchievementsPage() {
       {/* Stats Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
-          { label: "Total Earned", value: unlocked.length, icon: "🏆", color: "from-amber-500 to-orange-400" },
-          { label: "Remaining", value: total - unlocked.length, icon: "🔒", color: "from-slate-500 to-slate-400" },
-          { label: "Completion", value: `${progress}%`, icon: "📊", color: "from-emerald-500 to-green-400" },
-          { label: "Rarest", value: rarestUnlocked, icon: "💎", color: "from-purple-500 to-indigo-400" },
+          { label: "Total Earned", value: unlocked.length },
+          { label: "Remaining", value: total - unlocked.length },
+          { label: "Completion", value: `${progress}%` },
+          { label: "Rarest", value: rarestUnlocked },
         ].map((stat) => (
-          <Card key={stat.label} className="glass-card">
+          <Card key={stat.label} className="bg-card border-border">
             <CardContent className="p-4 text-center">
-              <div className="text-2xl mb-1">{stat.icon}</div>
-              <div className={`text-2xl font-bold bg-gradient-to-r ${stat.color} bg-clip-text text-transparent`}>{stat.value}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{stat.label}</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-foreground">{stat.value}</div>
+              <div className="text-xs text-muted-foreground mt-1">{stat.label}</div>
             </CardContent>
           </Card>
         ))}
@@ -187,7 +186,6 @@ export default function AchievementsPage() {
       <div className="flex gap-2 flex-wrap">
         {categories.map((c) => (
           <Button key={c} variant={activeCategory === c ? "default" : "outline"} size="sm"
-            className={activeCategory === c ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white border-0" : ""}
             onClick={() => setActiveCategory(c)}>
             {c === "all" ? "All" : c.charAt(0).toUpperCase() + c.slice(1)}
           </Button>

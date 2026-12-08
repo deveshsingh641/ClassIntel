@@ -195,9 +195,9 @@ export function FeedbackDetailModal({
               </div>
             </div>
             
-            <div className="flex items-center gap-3 p-4 bg-gradient-to-br from-emerald-50 to-emerald-100 dark:from-emerald-950 dark:to-emerald-900 rounded-lg border border-emerald-200 dark:border-emerald-800 hover-lift animate-fadeScale" style={{ animationDelay: "0.1s" }}>
-              <div className="h-10 w-10 rounded-full bg-emerald-500/20 flex items-center justify-center">
-                <Award className="h-5 w-5 text-emerald-500 dark:text-emerald-400" />
+            <div className="flex items-center gap-3 p-4 bg-muted/40 rounded-lg border border-border">
+              <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Award className="h-5 w-5 text-primary" />
               </div>
               <div>
                 <p className="text-xs text-muted-foreground font-medium">Rating Quality</p>
@@ -318,7 +318,7 @@ export function FeedbackDetailModal({
               Close
             </Button>
             <Button
-              className="flex-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white hover-lift transition-bounce"
+              className="flex-1"
               onClick={handleAcknowledge}
               disabled={acknowledging}
             >

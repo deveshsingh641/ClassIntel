@@ -143,55 +143,58 @@ function OverviewTab({ stats }: { stats: any }) {
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      {/* Hero Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-600 via-green-600 to-teal-500 p-6 md:p-8 text-white">
-        <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iMC4wNSI+PHBhdGggZD0iTTM2IDM0djItSDI0di0yaDEyem0wLTI0VjhoLTEydjJoMTJ6TTI0IDI0djJoMTJ2LTJIMjR6Ii8+PC9nPjwvZz48L3N2Zz4=')] opacity-30" />
-        <div className="absolute -top-20 -right-20 w-60 h-60 bg-white/10 rounded-full blur-3xl animate-float" />
-        <div className="absolute -bottom-10 -left-10 w-40 h-40 bg-white/5 rounded-full blur-2xl" />
-
-        <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div>
-            <p className="text-white/70 text-sm font-medium mb-1">{getGreeting()}</p>
-            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
-              {user?.name || "Student"} 👋
+      {/* Overview Workspace Header Card */}
+      <Card className="bg-card border-border shadow-sm">
+        <CardContent className="p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="space-y-1.5">
+            <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+              {getGreeting()} &bull; Student Workspace
+            </p>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
+              {user?.name || "Student"}
             </h1>
-            <p className="text-white/80 text-sm mt-2 max-w-md">
+            <p className="text-sm text-muted-foreground max-w-lg">
               {stats.attendancePercent >= 75
-                ? "🎯 You're on track! Keep up the great work."
+                ? "Attendance is in good standing above the 75% requirement."
                 : stats.attendancePercent > 0
-                  ? "⚠️ Your attendance needs attention. Aim for 75%+."
-                  : "Welcome to your academic dashboard. Let's get started!"}
+                  ? "Attendance is below 75% — attend upcoming sessions to improve standing."
+                  : "Track your attendance, quizzes, assignments, and faculty feedback here."}
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:block bg-white/15 backdrop-blur-sm rounded-xl px-4 py-3 text-center">
-              <p className="text-2xl font-bold"><AnimatedNumber value={stats.attendancePercent} suffix="%" /></p>
-              <p className="text-[11px] text-white/70 uppercase tracking-wider">Attendance</p>
+          <div className="flex items-center gap-3 w-full md:w-auto">
+            <div className="flex-1 md:flex-initial rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-center min-w-[100px]">
+              <p className="text-2xl font-bold font-mono tabular-nums text-foreground">
+                <AnimatedNumber value={stats.attendancePercent} suffix="%" />
+              </p>
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider mt-0.5">Attendance</p>
             </div>
-            <div className="hidden sm:block bg-white/15 backdrop-blur-sm rounded-xl px-4 py-3 text-center">
-              <p className="text-2xl font-bold"><AnimatedNumber value={stats.quizzesTaken} /></p>
-              <p className="text-[11px] text-white/70 uppercase tracking-wider">Quizzes</p>
+            <div className="flex-1 md:flex-initial rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-center min-w-[100px]">
+              <p className="text-2xl font-bold font-mono tabular-nums text-foreground">
+                <AnimatedNumber value={stats.quizzesTaken} />
+              </p>
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider mt-0.5">Quizzes</p>
             </div>
           </div>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
       {/* Stat Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 animate-stagger">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: "Attendance", value: `${stats.attendancePercent}%`, icon: ClipboardCheck, color: "from-emerald-500 to-green-400", bg: "bg-emerald-500/10", text: "text-emerald-500" },
-          { label: "Quizzes Taken", value: stats.quizzesTaken, icon: FileText, color: "from-green-500 to-teal-400", bg: "bg-green-500/10", text: "text-green-500" },
-          { label: "Feedback Given", value: stats.feedbackGiven, icon: MessageSquare, color: "from-teal-500 to-cyan-400", bg: "bg-teal-500/10", text: "text-teal-500" },
-          { label: "Doubts Asked", value: stats.doubtsAsked, icon: HelpCircle, color: "from-cyan-500 to-emerald-400", bg: "bg-cyan-500/10", text: "text-cyan-500" },
+          { label: "Attendance", value: `${stats.attendancePercent}%`, icon: ClipboardCheck },
+          { label: "Quizzes Taken", value: stats.quizzesTaken, icon: FileText },
+          { label: "Feedback Given", value: stats.feedbackGiven, icon: MessageSquare },
+          { label: "Doubts Asked", value: stats.doubtsAsked, icon: HelpCircle },
         ].map((s, i) => (
-          <Card key={i} className="glass-card hover-lift group cursor-default overflow-hidden relative">
-            <div className={`absolute top-0 left-0 right-0 h-1 bg-gradient-to-r ${s.color}`} />
-            <CardContent className="p-4 flex flex-col items-center text-center gap-2">
-              <div className={`h-11 w-11 rounded-xl ${s.bg} flex items-center justify-center group-hover:scale-110 transition-transform`}>
-                <s.icon className={`h-5 w-5 ${s.text}`} />
+          <Card key={i} className="bg-card border-border hover-lift">
+            <CardContent className="p-4 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-muted-foreground font-medium">{s.label}</p>
+                <p className="text-2xl font-bold font-mono tabular-nums tracking-tight mt-1">{s.value}</p>
               </div>
-              <p className="text-2xl font-bold tracking-tight">{s.value}</p>
-              <p className="text-[11px] text-muted-foreground uppercase tracking-wider font-medium">{s.label}</p>
+              <div className="h-9 w-9 rounded-md border border-border bg-muted/50 flex items-center justify-center shrink-0">
+                <s.icon className="h-4 w-4 text-primary" />
+              </div>
             </CardContent>
           </Card>
         ))}
@@ -201,33 +204,27 @@ function OverviewTab({ stats }: { stats: any }) {
       <AnnouncementBanner />
 
       {/* Quick Actions */}
-      <Card className="glass-card overflow-hidden relative">
-        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-primary/30 to-transparent" />
+      <Card className="bg-card border-border">
         <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center">
-              <Rocket className="h-3.5 w-3.5 text-white" />
-            </div>
-            Quick Actions
+          <CardTitle className="text-base font-semibold flex items-center gap-2">
+            <Zap className="h-4 w-4 text-primary" />
+            Quick Navigation
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
             {[
-              { href: "/attendance", icon: ClipboardCheck, label: "Mark Attendance", color: "hover:border-emerald-500/50 hover:bg-emerald-500/5", iconColor: "text-emerald-500" },
-              { href: "/quizzes", icon: FileText, label: "Take Quiz", color: "hover:border-green-500/50 hover:bg-green-500/5", iconColor: "text-green-500" },
-              { href: "/assignments", icon: ClipboardList, label: "Assignments", color: "hover:border-violet-500/50 hover:bg-violet-500/5", iconColor: "text-violet-500" },
-              { href: "/announcements", icon: Bell, label: "Announcements", color: "hover:border-blue-500/50 hover:bg-blue-500/5", iconColor: "text-blue-500" },
-              { href: "/achievements", icon: Trophy, label: "Achievements", color: "hover:border-amber-500/50 hover:bg-amber-500/5", iconColor: "text-amber-500" },
-              { href: "/study-assistant", icon: BookOpen, label: "Course Notes", color: "hover:border-teal-500/50 hover:bg-teal-500/5", iconColor: "text-teal-500" },
+              { href: "/attendance", icon: ClipboardCheck, label: "Attendance" },
+              { href: "/quizzes", icon: FileText, label: "Quizzes" },
+              { href: "/assignments", icon: ClipboardList, label: "Assignments" },
+              { href: "/announcements", icon: Bell, label: "Notices" },
+              { href: "/achievements", icon: Trophy, label: "Badges" },
+              { href: "/study-assistant", icon: BookOpen, label: "Course Notes" },
             ].map((action) => (
               <Link key={action.href} href={action.href}>
-                <Button variant="outline" className={`w-full h-auto py-5 flex flex-col items-center gap-2.5 transition-all duration-200 ${action.color} group`}>
-                  <div className="relative">
-                    <action.icon className={`h-6 w-6 ${action.iconColor} group-hover:scale-110 transition-transform`} />
-                    <ArrowUpRight className="h-3 w-3 absolute -top-1 -right-2 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground" />
-                  </div>
-                  <span className="text-xs font-medium">{action.label}</span>
+                <Button variant="outline" className="w-full h-auto py-4 flex flex-col items-center gap-2 hover:border-primary/40 hover:bg-muted/40 transition-colors group">
+                  <action.icon className="h-4 w-4 text-primary" />
+                  <span className="text-xs font-medium text-foreground">{action.label}</span>
                 </Button>
               </Link>
             ))}
@@ -238,16 +235,14 @@ function OverviewTab({ stats }: { stats: any }) {
       {/* Two-column: Recent Activity + Performance */}
       <div className="grid md:grid-cols-2 gap-4">
         {/* Recent Doubts */}
-        <Card className="glass-card">
+        <Card className="bg-card border-border">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-base flex items-center gap-2">
-                <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center">
-                  <MessageSquare className="h-3.5 w-3.5 text-white" />
-                </div>
+              <CardTitle className="text-base font-semibold flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-primary" />
                 Recent Doubts
               </CardTitle>
-              <Badge variant="outline" className="text-[10px]">{stats.recentDoubts.length} total</Badge>
+              <Badge variant="outline" className="text-[10px] font-mono">{stats.recentDoubts.length} total</Badge>
             </div>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -276,12 +271,10 @@ function OverviewTab({ stats }: { stats: any }) {
         </Card>
 
         {/* AI Performance Prediction */}
-        <Card className="glass-card">
+        <Card className="bg-card border-border">
           <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-green-500 to-emerald-500 flex items-center justify-center">
-                <TrendingUp className="h-3.5 w-3.5 text-white" />
-              </div>
+            <CardTitle className="text-base font-semibold flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-primary" />
               Performance Insight
             </CardTitle>
           </CardHeader>
@@ -291,12 +284,12 @@ function OverviewTab({ stats }: { stats: any }) {
                 <div className="flex items-center gap-6">
                   <CircularProgress
                     value={stats.performance.engagementScore ?? stats.performance.score ?? stats.attendancePercent ?? 0}
-                    color={stats.performance.riskLevel === "low" ? "text-green-500" : stats.performance.riskLevel === "medium" ? "text-amber-500" : "text-red-500"}
+                    color={stats.performance.riskLevel === "low" ? "text-primary" : stats.performance.riskLevel === "medium" ? "text-amber-500" : "text-rose-500"}
                   />
                   <div className="space-y-2 flex-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm text-muted-foreground">Predicted Grade</span>
-                      <Badge className="bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0 text-base px-3 py-0.5">
+                      <span className="text-sm text-muted-foreground">Evaluated Grade</span>
+                      <Badge className="font-mono text-sm px-2.5 py-0.5">
                         {stats.performance.predictedGrade || "B+"}
                       </Badge>
                     </div>
@@ -310,13 +303,13 @@ function OverviewTab({ stats }: { stats: any }) {
                   </div>
                 </div>
                 {stats.performance.recommendations && (
-                  <div className="p-3 bg-gradient-to-r from-emerald-500/5 to-green-500/5 rounded-xl border border-emerald-500/10">
+                  <div className="p-3 bg-muted/40 rounded-lg border border-border">
                     <div className="flex items-start gap-2">
-                      <Lightbulb className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
-                      <p className="text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                      <Lightbulb className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                      <p className="text-xs text-muted-foreground leading-relaxed">
                         {typeof stats.performance.recommendations === "string"
                           ? stats.performance.recommendations
-                          : stats.performance.recommendations[0] || "Keep up the good work!"}
+                          : stats.performance.recommendations[0] || "Keep up the consistent engagement."}
                       </p>
                     </div>
                   </div>
@@ -324,10 +317,10 @@ function OverviewTab({ stats }: { stats: any }) {
               </div>
             ) : (
               <div className="text-center py-6">
-                <div className="mx-auto w-16 h-16 rounded-2xl bg-gradient-to-br from-green-500/10 to-emerald-500/10 flex items-center justify-center mb-3">
-                  <BarChart3 className="h-8 w-8 text-muted-foreground/30" />
+                <div className="mx-auto w-14 h-14 rounded-xl bg-muted flex items-center justify-center mb-3">
+                  <BarChart3 className="h-7 w-7 text-muted-foreground/40" />
                 </div>
-                <p className="text-sm text-muted-foreground">Take quizzes & attend classes to unlock predictions</p>
+                <p className="text-sm text-muted-foreground">Take quizzes &amp; attend classes to unlock evaluations</p>
                 <Link href="/performance">
                   <Button variant="ghost" size="sm" className="mt-3 text-primary gap-1">
                     View Performance <ChevronRight className="h-3 w-3" />
@@ -339,25 +332,25 @@ function OverviewTab({ stats }: { stats: any }) {
         </Card>
       </div>
 
-      {/* Motivational streak bar */}
-      <Card className="glass-card bg-gradient-to-r from-emerald-500/5 via-green-500/5 to-teal-500/5 border-emerald-500/20 neon-border">
+      {/* Standing Bar */}
+      <Card className="bg-card border-border">
         <CardContent className="p-4 flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-emerald-500 to-green-500 flex items-center justify-center shrink-0">
-            <Flame className="h-6 w-6 text-white" />
+          <div className="h-10 w-10 rounded-lg border border-border bg-muted/50 flex items-center justify-center shrink-0">
+            <Flame className="h-5 w-5 text-primary" />
           </div>
           <div className="flex-1">
-            <p className="font-semibold text-sm">Stay Consistent!</p>
+            <p className="font-semibold text-sm">Attendance Standing</p>
             <p className="text-xs text-muted-foreground mt-0.5">
               {stats.attendancePercent >= 75
-                ? `Great job! You're maintaining ${stats.attendancePercent}% attendance. Keep the streak going!`
+                ? `Maintaining ${stats.attendancePercent}% attendance — meets institutional threshold.`
                 : stats.attendancePercent > 0
-                  ? `You need ${75 - stats.attendancePercent}% more attendance to stay on track. Don't miss classes!`
-                  : "Start attending classes to build your attendance streak!"}
+                  ? `${75 - stats.attendancePercent}% below the 75% requirement.`
+                  : "Check in during active sessions to build your record."}
             </p>
           </div>
           <div className="hidden sm:flex items-center gap-1">
             {[1,2,3,4,5].map(i => (
-              <div key={i} className={`h-8 w-2 rounded-full transition-all ${i * 20 <= stats.attendancePercent ? "bg-gradient-to-t from-emerald-500 to-green-400" : "bg-muted/40"}`} />
+              <div key={i} className={`h-7 w-2 rounded-full transition-all ${i * 20 <= stats.attendancePercent ? "bg-primary" : "bg-muted"}`} />
             ))}
           </div>
         </CardContent>
@@ -409,7 +402,7 @@ function AttendanceTab() {
             <p className="text-xs text-muted-foreground/60 mt-1">Mark attendance to get started</p>
             <div className="flex gap-3 justify-center mt-5">
               <Link href="/attendance">
-                <Button size="sm" className="bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0">
+                <Button size="sm">
                   <ClipboardCheck className="h-4 w-4 mr-1.5" /> Mark Attendance
                 </Button>
               </Link>
@@ -504,20 +497,17 @@ function DoubtsTab() {
   return (
     <div className="space-y-5 animate-fadeIn">
       {/* Ask a Doubt */}
-      <Card className="glass-card overflow-hidden">
-        <div className="h-1 bg-gradient-to-r from-emerald-500 via-green-500 to-teal-500" />
+      <Card className="bg-card border-border">
         <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-emerald-500 to-green-500 flex items-center justify-center">
-              <HelpCircle className="h-3.5 w-3.5 text-white" />
-            </div>
+          <CardTitle className="text-base font-semibold flex items-center gap-2">
+            <HelpCircle className="h-4 w-4 text-primary" />
             Ask a Doubt
           </CardTitle>
-          <CardDescription>Select a teacher and type your question</CardDescription>
+          <CardDescription>Select a faculty member and submit your question</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <select
-            className="w-full rounded-xl border border-border bg-background px-4 py-2.5 text-sm focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors"
+            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             value={selectedTeacher}
             onChange={(e) => setSelectedTeacher(e.target.value)}
           >
@@ -533,7 +523,6 @@ function DoubtsTab() {
               placeholder="Type your doubt or question..."
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              className="rounded-xl"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && question.trim() && selectedTeacher) {
                   askDoubt.mutate();
@@ -543,7 +532,7 @@ function DoubtsTab() {
             <Button
               onClick={() => askDoubt.mutate()}
               disabled={!question.trim() || !selectedTeacher || askDoubt.isPending}
-              className="bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0 rounded-xl px-5"
+              className="px-4"
             >
               <Send className="h-4 w-4" />
             </Button>
@@ -653,8 +642,8 @@ function FeedbackTab() {
     <div className="space-y-5 animate-fadeIn">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-emerald-500 to-green-500 flex items-center justify-center">
-            <MessageSquare className="h-5 w-5 text-white" />
+          <div className="h-10 w-10 rounded-lg border border-border bg-muted/50 flex items-center justify-center">
+            <MessageSquare className="h-5 w-5 text-primary" />
           </div>
           <div>
             <p className="font-semibold text-sm">{submissions.length} Feedback Submitted</p>
@@ -662,34 +651,33 @@ function FeedbackTab() {
           </div>
         </div>
         <Link href="/student/teachers">
-          <Button size="sm" className="bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0 gap-1.5">
+          <Button size="sm" className="gap-1.5">
             <Star className="h-3.5 w-3.5" /> Give Feedback
           </Button>
         </Link>
       </div>
 
       {submissions.length === 0 ? (
-        <Card className="glass-card">
+        <Card className="bg-card border-border">
           <CardContent className="p-10 text-center">
-            <div className="mx-auto w-20 h-20 rounded-2xl bg-emerald-500/5 flex items-center justify-center mb-4">
-              <MessageSquare className="h-10 w-10 text-muted-foreground/25" />
+            <div className="mx-auto w-16 h-16 rounded-xl bg-muted flex items-center justify-center mb-4">
+              <MessageSquare className="h-8 w-8 text-muted-foreground/40" />
             </div>
             <p className="font-medium text-muted-foreground">No feedback given yet</p>
-            <p className="text-xs text-muted-foreground/60 mt-1">Share constructive feedback to help your teachers</p>
+            <p className="text-xs text-muted-foreground/70 mt-1">Share constructive feedback to help your teachers</p>
             <Link href="/student/teachers">
-              <Button className="mt-5 bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0" size="sm">
+              <Button className="mt-5" size="sm">
                 Browse Teachers
               </Button>
             </Link>
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3 animate-stagger">
+        <div className="space-y-3">
           {submissions.map((fb: any) => {
             const teacher = teachers.find((t: any) => (t._id || t.id) === fb.teacherId);
             return (
-              <Card key={fb.id || fb._id} className="glass-card hover-lift overflow-hidden group">
-                <div className="h-0.5 bg-gradient-to-r from-emerald-500/50 to-green-500/50 opacity-0 group-hover:opacity-100 transition-opacity" />
+              <Card key={fb.id || fb._id} className="bg-card border-border hover-lift">
                 <CardContent className="p-4">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
@@ -831,13 +819,10 @@ function TeachersTab() {
 }
 
 function TeacherMiniCard({ teacher, isFav, onToggleFav }: { teacher: any; isFav: boolean; onToggleFav: () => void }) {
-  const colors = ["from-emerald-500 to-green-500", "from-green-500 to-teal-500", "from-teal-500 to-cyan-500", "from-cyan-500 to-emerald-500", "from-emerald-600 to-teal-400", "from-green-600 to-emerald-400"];
-  const colorIdx = (teacher.name?.charCodeAt(0) || 0) % colors.length;
-
   return (
-    <Card className="glass-card hover-lift group overflow-hidden transition-all">
+    <Card className="bg-card border-border hover-lift transition-all">
       <CardContent className="p-4 flex items-center gap-3.5">
-        <div className={`h-11 w-11 rounded-xl bg-gradient-to-br ${colors[colorIdx]} flex items-center justify-center text-white font-bold text-sm shrink-0 group-hover:scale-105 transition-transform`}>
+        <div className="h-10 w-10 rounded-lg bg-primary/10 text-primary border border-primary/20 flex items-center justify-center font-semibold text-xs shrink-0">
           {teacher.name?.split(" ").map((n: string) => n[0]).join("").slice(0, 2).toUpperCase()}
         </div>
         <div className="flex-1 min-w-0">

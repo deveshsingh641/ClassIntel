@@ -119,12 +119,12 @@ export default function IntelligenceDashboard() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold flex items-center gap-3">
-            <Brain className="h-8 w-8 text-emerald-500" />
-            <span className="bg-gradient-to-r from-emerald-500 to-blue-500 bg-clip-text text-transparent">ClassIntel AI</span>
+          <h1 className="text-3xl font-bold flex items-center gap-2.5 tracking-tight">
+            <Brain className="h-7 w-7 text-primary" />
+            <span>ClassIntel AI</span>
           </h1>
-          <p className="text-muted-foreground mt-1">
-            AI-powered intelligence dashboard — {activeTeacher?.name} • {activeTeacher?.subject}
+          <p className="text-sm text-muted-foreground mt-1">
+            Intelligence workspace — {activeTeacher?.name} &bull; {activeTeacher?.subject}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">

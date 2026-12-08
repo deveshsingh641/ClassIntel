@@ -32,6 +32,7 @@ import { AuditLogViewer } from "@/components/AuditLogViewer";
 
 export default function AdminPanel() {
   const { toast } = useToast();
+  const [activeTab, setActiveTab] = useState("overview");
   const [slaDays] = useState(5);
   const [overdueDeptFilter, setOverdueDeptFilter] = useState<string>("all");
   const [selectedIntelTeacherId, setSelectedIntelTeacherId] = useState<string | "">("");
@@ -245,7 +246,7 @@ export default function AdminPanel() {
           </Link>
         </div>
 
-        <Tabs defaultValue="overview" className="space-y-6">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="flex flex-wrap h-auto w-full gap-1 p-1 bg-muted rounded-lg">
             <TabsTrigger value="overview" className="flex-1 min-w-[80px]">Overview</TabsTrigger>
             <TabsTrigger value="intelligence" className="flex-grow flex items-center justify-center gap-1 min-w-[100px]">
@@ -473,14 +474,12 @@ export default function AdminPanel() {
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
-                <h2 className="text-xl font-bold flex items-center gap-2">
-                  <Brain className="h-5 w-5 text-emerald-500" />
-                  <span className="bg-gradient-to-r from-emerald-500 to-blue-500 bg-clip-text text-transparent">
-                    ClassIntel AI — Class Intelligence
-                  </span>
+                <h2 className="text-xl font-bold flex items-center gap-2 tracking-tight">
+                  <Brain className="h-5 w-5 text-primary" />
+                  <span>Faculty Intelligence</span>
                 </h2>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Sentiment analysis, topic trends, risk prediction and AI suggestions per teacher.
+                  Sentiment analysis, topic trends, risk evaluation, and suggestions per teacher.
                 </p>
               </div>
               <Badge variant={aiOnline ? "default" : "destructive"} className="gap-1.5 self-start sm:self-auto">

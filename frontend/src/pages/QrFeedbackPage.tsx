@@ -95,9 +95,9 @@ export default function QrFeedbackPage() {
   if (success) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <div className="glass-card rounded-2xl p-8 max-w-md w-full text-center space-y-3 border border-emerald-500/20">
-          <div className="mx-auto h-12 w-12 rounded-full bg-emerald-500/15 flex items-center justify-center">
-            <CheckCircle2 className="h-7 w-7 text-emerald-500" />
+        <div className="rounded-xl border border-border bg-card p-6 sm:p-8 max-w-md w-full text-center space-y-3 shadow-sm">
+          <div className="mx-auto h-11 w-11 rounded-full bg-primary/10 flex items-center justify-center">
+            <CheckCircle2 className="h-6 w-6 text-primary" />
           </div>
           <h1 className="text-2xl font-bold">Thank you!</h1>
           <p className="text-muted-foreground text-sm">
@@ -110,12 +110,12 @@ export default function QrFeedbackPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="glass-card rounded-2xl p-6 sm:p-8 max-w-md w-full border border-emerald-500/20 shadow-lg">
+      <div className="rounded-xl border border-border bg-card p-6 sm:p-8 max-w-md w-full shadow-sm">
         <div className="text-center mb-6 space-y-2">
-          <div className="mx-auto h-11 w-11 rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 flex items-center justify-center">
-            <GraduationCap className="h-6 w-6 text-white" />
+          <div className="mx-auto h-10 w-10 rounded-lg bg-primary text-primary-foreground flex items-center justify-center">
+            <GraduationCap className="h-5 w-5" />
           </div>
-          <h1 className="text-2xl font-bold">Quick Lecture Feedback</h1>
+          <h1 className="text-xl font-bold tracking-tight">Quick Lecture Feedback</h1>
           {teacher ? (
             <div className="space-y-0.5">
               <p className="text-sm font-semibold text-foreground">{teacher.name}</p>
@@ -176,7 +176,7 @@ export default function QrFeedbackPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full h-10 rounded-md bg-gradient-to-r from-emerald-500 to-green-600 text-white text-sm font-medium hover:from-emerald-600 hover:to-green-700 disabled:opacity-50 transition-all"
+            className="w-full h-10 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
           >
             {submitting ? "Submitting..." : "Submit Anonymous Feedback"}
           </button>

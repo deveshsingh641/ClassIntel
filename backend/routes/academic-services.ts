@@ -348,7 +348,7 @@ router.get("/ai/weekly-digest/:teacherId", authenticateToken, requireRole("teach
       return res.status(403).json({ error: "Insufficient permissions" });
     }
     const digest = await WeeklyDigestModel.findOne({ teacherId }).sort({ generatedAt: -1 }).lean();
-    if (!digest) return res.status(404).json({ error: "No digest found" });
+    if (!digest) return res.json(null);
 
     res.json({
       ...digest,
@@ -876,6 +876,61 @@ router.patch("/intelligence/alerts/:alertId/read", authenticateToken, requireRol
     res.json({ ...alert!.toObject(), id: alert!._id });
   } catch (error) {
     res.status(500).json({ error: "Failed to mark alert as read" });
+  }
+});
+
+router.get("/intelligence/health", (_req, res) => {
+  res.json({ status: "healthy", engine: "builtin-v2" });
+});
+
+router.get("/intelligence/sentiment/:teacherId", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
+  try {
+    const { teacherId } = req.params;
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
+    const feedbackList = await storage.getFeedbackByTeacher(teacherId);
+    const comments = feedbackList.map((f) => f.comment || "").filter((c) => c.trim().length > 0);
+    res.json(intelligence.batchSentiment(comments));
+  } catch (error) {
+    console.error("Intelligence sentiment error:", error);
+    res.status(500).json({ error: "Failed to compute sentiment analysis" });
+  }
+});
+
+router.get("/intelligence/topics/:teacherId", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
+  try {
+    const { teacherId } = req.params;
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
+    const feedbackList = await storage.getFeedbackByTeacher(teacherId);
+    const comments = feedbackList.map((f) => f.comment || "").filter((c) => c.trim().length > 0);
+    res.json(intelligence.batchTopicExtraction(comments));
+  } catch (error) {
+    console.error("Intelligence topics error:", error);
+    res.status(500).json({ error: "Failed to compute topic analysis" });
+  }
+});
+
+router.get("/intelligence/suggestions/:teacherId", authenticateToken, requireRole("teacher", "admin"), async (req: AuthRequest, res) => {
+  try {
+    const { teacherId } = req.params;
+    if (!(await assertTeacherOwnershipOrAdmin(req, teacherId))) {
+      return res.status(403).json({ error: "Insufficient permissions" });
+    }
+    const [teacher, feedbackList] = await Promise.all([
+      storage.getTeacher(teacherId),
+      storage.getFeedbackByTeacher(teacherId),
+    ]);
+    if (!teacher) {
+      return res.status(404).json({ error: "Teacher not found" });
+    }
+    const comments = feedbackList.map((f) => f.comment || "").filter((c) => c.trim().length > 0);
+    res.json(intelligence.generateSuggestions(comments, teacher.name || "Teacher", teacher.subject || "General"));
+  } catch (error) {
+    console.error("Intelligence suggestions error:", error);
+    res.status(500).json({ error: "Failed to generate suggestions" });
   }
 });
 

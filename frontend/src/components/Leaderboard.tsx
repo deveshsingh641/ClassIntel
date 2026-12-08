@@ -119,18 +119,18 @@ export function Leaderboard({ type, limit = 10, title, showRank = true, classNam
               )}
               
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-1">
+                <div className="flex items-center gap-2 mb-0.5">
                   <h4 className="font-semibold text-sm truncate">{teacher.name}</h4>
-                  {teacher.rank <= 3 && (
-                    <Badge variant="outline" className={cn("text-xs", getRankBadgeColor(teacher.rank))}>
+                  {teacher.rank > 3 && (
+                    <Badge variant="outline" className={cn("text-[10px] shrink-0", getRankBadgeColor(teacher.rank))}>
                       #{teacher.rank}
                     </Badge>
                   )}
                 </div>
-                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
                   <span className="truncate">{teacher.subject}</span>
-                  <span>•</span>
-                  <span>{teacher.department}</span>
+                  <span className="shrink-0">&bull;</span>
+                  <span className="truncate">{teacher.department}</span>
                 </div>
               </div>
 

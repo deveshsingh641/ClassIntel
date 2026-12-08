@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Brain, Info, Loader2 } from "lucide-react";
+import { GraduationCap, Info, Loader2, ShieldCheck, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 
@@ -21,8 +21,8 @@ export default function Signup() {
     e.preventDefault();
     if (!name.trim() || !email.trim() || !password) {
       toast({
-        title: "Error",
-        description: "Please fill in all required fields",
+        title: "Missing fields",
+        description: "Please fill in all required fields.",
         variant: "destructive",
       });
       return;
@@ -30,8 +30,8 @@ export default function Signup() {
 
     if (password.length < 6) {
       toast({
-        title: "Error",
-        description: "Password must be at least 6 characters",
+        title: "Password too short",
+        description: "Password must be at least 6 characters.",
         variant: "destructive",
       });
       return;
@@ -46,8 +46,8 @@ export default function Signup() {
         role: "student",
       });
       toast({
-        title: "Account created!",
-        description: "Welcome to ClassIntel AI",
+        title: "Account created",
+        description: "Welcome to ClassIntel.",
       });
       setLocation("/student");
     } catch (error) {
@@ -62,88 +62,118 @@ export default function Signup() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center p-4">
-      <Card className="w-full max-w-md glass-card">
-        <CardHeader className="text-center space-y-2">
-          <div className="flex justify-center">
-            <div className="rounded-full bg-gradient-to-br from-emerald-500 to-green-600 p-3 shadow-lg shadow-emerald-500/30 dark:shadow-emerald-500/40">
-              <Brain className="h-8 w-8 text-white" />
+    <div className="min-h-[calc(100vh-3.5rem)] flex items-center justify-center p-4 md:p-8 bg-background">
+      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        {/* Left Context Panel */}
+        <div className="hidden lg:block lg:col-span-5 space-y-6 pr-4">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-md bg-primary text-primary-foreground flex items-center justify-center">
+              <GraduationCap className="h-4 w-4" />
+            </div>
+            <span className="font-semibold text-lg tracking-tight">ClassIntel</span>
+          </div>
+
+          <div className="space-y-2">
+            <h1 className="text-2xl font-bold tracking-tight">
+              Create your Student Workspace
+            </h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Submit honest course feedback, check in to live classes, take timed assessments, and query indexed lecture notes.
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-2 border-t border-border text-sm text-muted-foreground">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+              <span>Optional anonymous feedback with server-side identity masking</span>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+              <span>Personal attendance tracker, quizzes, and doubt history</span>
             </div>
           </div>
-          <CardTitle className="text-2xl" data-testid="text-signup-title">Create Student Account</CardTitle>
-          <CardDescription>
-            Join ClassIntel AI — classroom feedback &amp; learning portal
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="name">Full Name</Label>
-              <Input
-                id="name"
-                placeholder="John Doe"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                data-testid="input-name"
-              />
+        </div>
+
+        {/* Right Form Card */}
+        <Card className="lg:col-span-7 w-full bg-card border border-border shadow-sm">
+          <CardHeader className="space-y-1">
+            <CardTitle className="text-xl font-bold" data-testid="text-signup-title">
+              Create Student Account
+            </CardTitle>
+            <CardDescription>
+              Register for instant access to courses, attendance, and assessments.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="name">Full Name</Label>
+                <Input
+                  id="name"
+                  placeholder="Alex Johnson"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  data-testid="input-name"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="email">Email</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  placeholder="you@college.edu"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  data-testid="input-email"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  placeholder="At least 6 characters"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  data-testid="input-password"
+                />
+              </div>
+
+              <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+                <Info className="h-4 w-4 shrink-0 mt-0.5 text-primary" />
+                <span>
+                  Self-registration provisions a Student account. Faculty and Administrator credentials are created by your department admin.
+                </span>
+              </div>
+
+              <Button
+                type="submit"
+                className="w-full font-medium"
+                disabled={isLoading}
+                data-testid="button-signup-submit"
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Creating account...
+                  </>
+                ) : (
+                  "Create Account"
+                )}
+              </Button>
+            </form>
+
+            <div className="text-center text-sm">
+              <span className="text-muted-foreground">Already have an account? </span>
+              <Link href="/login" className="text-primary font-medium hover:underline" data-testid="link-login">
+                Sign in
+              </Link>
             </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                placeholder="you@college.edu"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                data-testid="input-email"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                placeholder="Create a strong password (min 6 chars)"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                data-testid="input-password"
-              />
-            </div>
-
-            <div className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/40 p-3 text-xs text-muted-foreground">
-              <Info className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" />
-              <span>
-                Self-registration creates a Student account. Faculty and Administrator accounts are provisioned by your institution&apos;s administrator.
-              </span>
-            </div>
-
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={isLoading}
-              data-testid="button-signup-submit"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Creating account...
-                </>
-              ) : (
-                "Create Account"
-              )}
-            </Button>
-          </form>
-
-          <div className="mt-6 text-center text-sm">
-            <span className="text-muted-foreground">Already have an account? </span>
-            <Link href="/login" className="text-primary hover:underline" data-testid="link-login">
-              Sign in
-            </Link>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

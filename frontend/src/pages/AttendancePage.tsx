@@ -140,9 +140,9 @@ function StudentAttendance() {
             </div>
           </CardContent>
         </Card>
-        <Card className="border-l-4 border-l-emerald-500">
+        <Card className="border-l-4 border-l-primary">
           <CardContent className="p-4 flex items-center gap-4">
-            <BarChart3 className="h-10 w-10 text-emerald-500" />
+            <BarChart3 className="h-9 w-9 text-primary" />
             <div>
               {summaryLoading ? (
                 <Skeleton className="h-8 w-12" />
@@ -188,7 +188,7 @@ function StudentAttendance() {
                       </p>
                     </div>
                     {alreadyMarked ? (
-                      <Badge className="bg-emerald-600 text-white gap-1.5 py-1.5 px-3 self-start sm:self-center">
+                      <Badge className="gap-1.5 py-1.5 px-3 self-start sm:self-center">
                         <CheckCircle className="h-3.5 w-3.5" /> Checked In
                       </Badge>
                     ) : (
@@ -356,7 +356,7 @@ function TeacherAttendance() {
                   </p>
                   <div className="mt-2">
                     <span className="text-sm text-muted-foreground mr-2">Check-in PIN:</span>
-                    <Badge variant="default" className="text-base font-mono tracking-wider px-3 py-1 bg-emerald-600">
+                    <Badge variant="default" className="text-base font-mono tracking-wider px-3 py-1">
                       {session.code}
                     </Badge>
                   </div>

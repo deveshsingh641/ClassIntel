@@ -388,16 +388,13 @@ export default function TeacherProfile() {
                       <Star key={`empty-${i}`} className="h-4 w-4 text-gray-300" />
                     ))}
                   </div>
-                  <div className="flex-1 bg-muted rounded-full h-3 overflow-hidden relative">
+                  <div className="flex-1 bg-muted rounded-full h-2.5 overflow-hidden relative">
                     <div
-                      className="bg-gradient-to-r from-blue-500 via-emerald-500 to-pink-500 h-full progress-animate transition-all duration-700 ease-out"
+                      className="bg-primary h-full transition-all duration-500 ease-out rounded-full"
                       style={{
                         width: `${percentage}%`,
                       }}
                     />
-                    {percentage > 0 && (
-                      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-shimmer" />
-                    )}
                   </div>
                   <div className="w-16 text-right">
                     <span className="font-semibold text-lg">{count}</span>
@@ -446,35 +443,35 @@ export default function TeacherProfile() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-4 bg-gradient-to-br from-blue-50 to-blue-100 dark:from-blue-950 dark:to-blue-900 rounded-lg border border-blue-200 dark:border-blue-800 animate-fadeScale">
+              <div className="p-4 bg-muted/40 rounded-lg border border-border">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-medium text-blue-700 dark:text-blue-300">Response Rate</span>
-                  <MessageSquare className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  <span className="text-sm font-medium text-muted-foreground">Response Rate</span>
+                  <MessageSquare className="h-4 w-4 text-primary" />
                 </div>
-                <p className="text-2xl font-bold text-blue-900 dark:text-blue-100">{responseRate.toFixed(0)}%</p>
-                <p className="text-xs text-blue-600 dark:text-blue-400 mt-1">
+                <p className="text-2xl font-bold font-mono tabular-nums">{responseRate.toFixed(0)}%</p>
+                <p className="text-xs text-muted-foreground mt-1">
                   {respondedCount} of {totalFeedbackCount} responded
                 </p>
               </div>
               
-              <div className="p-4 bg-gradient-to-br from-green-50 to-green-100 dark:from-green-950 dark:to-green-900 rounded-lg border border-green-200 dark:border-green-800 animate-fadeScale" style={{ animationDelay: "0.1s" }}>
+              <div className="p-4 bg-muted/40 rounded-lg border border-border">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-medium text-green-700 dark:text-green-300">Avg Comment Length</span>
-                  <Zap className="h-4 w-4 text-green-600 dark:text-green-400" />
+                  <span className="text-sm font-medium text-muted-foreground">Avg Comment Length</span>
+                  <Zap className="h-4 w-4 text-primary" />
                 </div>
-                <p className="text-2xl font-bold text-green-900 dark:text-green-100">{Math.round(avgCommentLength)}</p>
-                <p className="text-xs text-green-600 dark:text-green-400 mt-1">characters per comment</p>
+                <p className="text-2xl font-bold font-mono tabular-nums">{Math.round(avgCommentLength)}</p>
+                <p className="text-xs text-muted-foreground mt-1">characters per comment</p>
               </div>
               
-              <div className="p-4 bg-gradient-to-br from-emerald-50 to-emerald-100 dark:from-emerald-950 dark:to-emerald-900 rounded-lg border border-emerald-200 dark:border-emerald-800 animate-fadeScale" style={{ animationDelay: "0.2s" }}>
+              <div className="p-4 bg-muted/40 rounded-lg border border-border">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-medium text-emerald-700 dark:text-emerald-300">Engagement Score</span>
-                  <Activity className="h-4 w-4 text-emerald-500 dark:text-emerald-400" />
+                  <span className="text-sm font-medium text-muted-foreground">Engagement Score</span>
+                  <Activity className="h-4 w-4 text-primary" />
                 </div>
-                <p className="text-2xl font-bold text-emerald-900 dark:text-emerald-100">
+                <p className="text-2xl font-bold font-mono tabular-nums">
                   {engagementScore}
                 </p>
-                <p className="text-xs text-emerald-500 dark:text-emerald-400 mt-1">out of 100</p>
+                <p className="text-xs text-muted-foreground mt-1">out of 100</p>
               </div>
             </div>
           </CardContent>
@@ -618,10 +615,10 @@ export default function TeacherProfile() {
           <CardContent className="pt-6">
             <Button
               variant="outline"
-              className="w-full hover-lift"
+              className="w-full"
               onClick={() => navigate(`/analytics/${id}`)}
             >
-              <TrendingUp className="h-4 w-4 mr-2 animate-float" />
+              <TrendingUp className="h-4 w-4 mr-2" />
               View Advanced Analytics
             </Button>
           </CardContent>

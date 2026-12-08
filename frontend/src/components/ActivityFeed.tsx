@@ -86,16 +86,14 @@ export function ActivityFeed({ limit = 10, className }: { limit?: number; classN
                 className="relative flex items-start gap-4 animate-slideInUp"
                 style={{ animationDelay: `${index * 40}ms` }}
               >
-                {/* Neon dot */}
-                <div className="relative mt-2">
-                  <div className="h-3 w-3 rounded-full bg-primary shadow-[0_0_12px_rgba(129,140,248,0.9)]" />
-                  <div className="absolute inset-[-6px] rounded-full bg-primary/20 blur-md" />
+                <div className="relative mt-2.5">
+                  <div className={cn("h-2.5 w-2.5 rounded-full", index === 0 ? "bg-primary ring-4 ring-primary/15" : "bg-muted-foreground/40")} />
                 </div>
 
                 <div
                   className={cn(
-                    "flex-1 min-w-0 rounded-xl border border-primary/15 bg-background/40 px-3 py-3 transition-all hover:border-primary/40 hover:bg-primary/5",
-                    index === 0 && "border-primary/40 bg-primary/5"
+                    "flex-1 min-w-0 rounded-lg border border-border bg-card px-3 py-3 transition-colors hover:border-primary/35",
+                    index === 0 && "border-primary/35"
                   )}
                 >
                   <div className="flex items-start justify-between gap-2 mb-1">

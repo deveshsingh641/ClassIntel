@@ -111,13 +111,13 @@ function ComposeDialog({ onSuccess }: { onSuccess: () => void }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button className="bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0 gap-2">
+        <Button className="gap-2">
           <Plus className="h-4 w-4" /> Post Announcement
         </Button>
       </DialogTrigger>
-      <DialogContent className="glass-card sm:max-w-lg">
+      <DialogContent className="bg-card border-border sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Megaphone className="h-5 w-5 text-emerald-500" /> Post Announcement</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Megaphone className="h-5 w-5 text-primary" /> Post Announcement</DialogTitle>
         </DialogHeader>
         <div className="space-y-3 mt-2">
           <Input placeholder="Title *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
@@ -135,7 +135,7 @@ function ComposeDialog({ onSuccess }: { onSuccess: () => void }) {
             <label className="text-xs text-muted-foreground mb-1 block">Expires At (optional)</label>
             <Input type="datetime-local" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} />
           </div>
-          <Button className="w-full bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0" onClick={() => create.mutate()} disabled={create.isPending || !form.title.trim() || !form.body.trim() || !form.subject.trim()}>
+          <Button className="w-full" onClick={() => create.mutate()} disabled={create.isPending || !form.title.trim() || !form.body.trim() || !form.subject.trim()}>
             {create.isPending ? "Posting..." : "Post Announcement"}
           </Button>
         </div>
@@ -184,11 +184,11 @@ export default function AnnouncementsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-green-500 flex items-center justify-center shadow-lg shadow-emerald-500/25">
-            <Bell className="h-6 w-6 text-white" />
+          <div className="h-10 w-10 rounded-lg border border-border bg-muted/50 flex items-center justify-center">
+            <Bell className="h-5 w-5 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Announcements</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Announcements</h1>
             <p className="text-sm text-muted-foreground">Class notices and important updates</p>
           </div>
         </div>
@@ -199,7 +199,6 @@ export default function AnnouncementsPage() {
       <div className="flex gap-2 flex-wrap">
         {["all", "urgent", "important", "normal"].map((f) => (
           <Button key={f} variant={filter === f ? "default" : "outline"} size="sm"
-            className={filter === f ? "bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0" : ""}
             onClick={() => setFilter(f)}>
             {f.charAt(0).toUpperCase() + f.slice(1)} {f === "all" && `(${announcements.length})`}
           </Button>
