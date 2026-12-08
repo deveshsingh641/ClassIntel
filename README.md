@@ -2,7 +2,26 @@
 
 > Classroom Feedback & Academic Performance Analytics Platform
 
-ClassIntel is a full-stack web application built for academic institutions to collect structured student feedback (text, voice, and anonymous QR reviews), track attendance check-ins, manage quizzes and assignments, surface early student-risk indicators, and index study materials for quick search.
+**[Open ClassIntel](https://lecture-feedback-system.vercel.app)** · React · TypeScript · Express · MongoDB
+
+![ClassIntel illustrative workflow](./walkthroughs/ClassIntel.svg)
+
+ClassIntel is a full-stack web application built for academic institutions to collect structured student feedback (text, voice, and anonymous QR reviews), verify classroom attendance, manage quizzes and assignments, surface early student-risk indicators, and index course materials for fast search.
+
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart TD
+  A[Student feedback] --> B[Express API]
+  B --> C[(MongoDB)]
+  C --> D[Sentiment trends]
+  C --> E[Relevant comments]
+  E --> F[Answer to an instructor question]
+  D --> G[React dashboard]
+  F --> G
+```
 
 ---
 
@@ -12,7 +31,7 @@ ClassIntel is a full-stack web application built for academic institutions to co
 - **Feedback & Sentiment Intelligence**: Multi-channel feedback (named, anonymous, Web Speech voice input, and login-free QR links) paired with lexicon-based sentiment scoring, topic clustering, alerts, and weekly digests.
 - **Session Attendance Verification**: Time-bounded 6-digit check-in codes with duplicate/proxy checks and per-subject attendance analytics.
 - **Course Materials RAG Assistant**: Upload PDF, TXT, or Markdown notes for chunked indexing, keyword relevance ranking, and quiz generation.
-- **Assessments & Doubt Resolution**: Timed proctored quizzes (tab-switch & copy/paste telemetry), graded assignment workflows, and a teacher-student Doubt Wall with SLA tracking.
+- **Assessments & Doubt Resolution**: Timed proctored quizzes (tab-switch and copy/paste telemetry), graded assignment workflows, and a teacher-student Doubt Wall with SLA tracking.
 - **Admin Governance**: Bulk CSV onboarding for faculty and students, department management, flagged feedback moderation queue, and audit logging.
 
 ---
@@ -26,23 +45,23 @@ ClassIntel is a full-stack web application built for academic institutions to co
 
 ---
 
-## Getting Started
+## Local Development
 
 ### Prerequisites
 
 - Node.js (v18 or later)
-- MongoDB running locally (port `27017`) or a MongoDB Atlas connection string
+- MongoDB running locally (`27017`) or a MongoDB Atlas connection string
 
 ### Installation
 
-1. Install root, backend, and frontend dependencies:
-   ```bash
+1. Install dependencies across root, frontend, and backend:
+   ```sh
    npm install
-   npm --prefix backend install
    npm --prefix frontend install
+   npm --prefix backend install
    ```
 
-2. Configure environment variables in `.env` at the repository root:
+2. Configure environment variables in `.env` at the repository root (keep credentials out of version control):
    ```env
    PORT=5001
    BACKEND_PORT=5001
@@ -52,12 +71,12 @@ ClassIntel is a full-stack web application built for academic institutions to co
    ```
 
 3. Seed demo institutional data (optional):
-   ```bash
+   ```sh
    npm run db:seed
    ```
 
-4. Start the development servers:
-   ```bash
+4. Start both servers concurrently:
+   ```sh
    npm run dev
    ```
 
@@ -74,15 +93,18 @@ ClassIntel is a full-stack web application built for academic institutions to co
 
 ---
 
-## Available Scripts
+## Developer Guide
 
-| Command | Description |
-| :--- | :--- |
-| `npm run dev` | Runs backend and frontend concurrently |
-| `npm run check` | Runs TypeScript typechecks on backend and frontend |
-| `npm run build` | Builds frontend bundle and packages backend server |
-| `npm run start` | Runs the production server from `backend/dist` |
-| `npm run db:seed` | Seeds initial faculty, students, feedback, and quizzes |
+| Task | Location or command |
+| --- | --- |
+| Inspect the UI | [Frontend](./frontend/) |
+| Trace API startup | [Backend entry point](./backend/index.ts) |
+| Inspect database configuration | [Connection setup](./backend/db.ts) |
+| Run dev servers | `npm run dev` |
+| Type-check both apps | `npm run check` |
+| Build for production | `npm run build` |
+| Start production server | `npm run start` |
+| Seed demo data | `npm run db:seed` |
 
 ---
 
