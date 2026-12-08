@@ -64,6 +64,7 @@ function TeacherQuizView() {
       if (!res.ok) throw new Error("Failed to load quizzes");
       return res.json();
     },
+    refetchInterval: 15000,
   });
 
   const { data: attemptsRaw = [] } = useQuery({
@@ -75,6 +76,7 @@ function TeacherQuizView() {
       return res.json();
     },
     enabled: !!selectedQuiz,
+    refetchInterval: 15000,
   });
 
   const quizzes = Array.isArray(quizzesRaw) ? quizzesRaw : [];
@@ -418,6 +420,7 @@ function StudentQuizView() {
       if (!res.ok) throw new Error("Failed to load quizzes");
       return res.json();
     },
+    refetchInterval: 15000,
   });
 
   const quizzes = Array.isArray(quizzesRaw) ? quizzesRaw : [];

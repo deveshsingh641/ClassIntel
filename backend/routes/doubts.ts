@@ -5,10 +5,36 @@ import {
   authenticateToken,
   requireRole,
   AuthRequest,
-  getTeacherId
 } from "./common";
 
 const router = Router();
+
+async function getTeacherIdsForUser(user: NonNullable<AuthRequest["user"]>): Promise<Set<string>> {
+  const teacherIds = new Set<string>();
+
+  const directTeacher = await storage.getTeacher(user.id);
+  if (directTeacher?.id) teacherIds.add(directTeacher.id);
+
+  const normalized = (user.name || "").trim().replace(/\s+/g, " ");
+  if (normalized) {
+    const escaped = normalized
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      .replace(/\s+/g, "\\s+");
+
+    const matches = await TeacherModel.find({
+      name: { $regex: `^${escaped}$`, $options: "i" },
+    })
+      .select("_id")
+      .lean();
+
+    for (const t of matches as any[]) {
+      const id = (t?._id ?? t?.id)?.toString?.() ?? (t?._id ?? t?.id);
+      if (id) teacherIds.add(String(id));
+    }
+  }
+
+  return teacherIds;
+}
 
 router.post("/doubts", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
   try {
@@ -28,7 +54,11 @@ router.post("/doubts", authenticateToken, requireRole("student"), async (req: Au
       studentName: req.user!.name,
       question: question.trim(),
     });
-    res.status(201).json(doubt);
+    res.status(201).json({
+      ...doubt,
+      teacherName: teacher.name,
+      department: teacher.department,
+    });
   } catch (error) {
     console.error("Create doubt error:", error);
     res.status(500).json({ error: "Failed to create doubt" });
@@ -37,8 +67,28 @@ router.post("/doubts", authenticateToken, requireRole("student"), async (req: Au
 
 router.get("/doubts/my", authenticateToken, requireRole("student"), async (req: AuthRequest, res) => {
   try {
-    const items = await storage.getDoubtsByStudent(req.user!.id);
-    res.json(items);
+    const [items, teachers] = await Promise.all([
+      storage.getDoubtsByStudent(req.user!.id),
+      storage.getTeachers(),
+    ]);
+    const teacherMap = new Map<string, typeof teachers[number]>();
+    for (const t of teachers) {
+      const id = (t as any).id;
+      const _id = (t as any)._id;
+      if (id) teacherMap.set(String(id), t);
+      if (_id) teacherMap.set(String(_id), t);
+    }
+
+    const enriched = items.map((d: any) => {
+      const teacher = teacherMap.get(String(d.teacherId));
+      return {
+        ...d,
+        teacherName: teacher?.name || d.teacherName || "Faculty",
+        department: teacher?.department || null,
+        subject: teacher?.subject || null,
+      };
+    });
+    res.json(enriched);
   } catch (error) {
     console.error("Get student doubts error:", error);
     res.status(500).json({ error: "Failed to get doubts" });
@@ -47,28 +97,7 @@ router.get("/doubts/my", authenticateToken, requireRole("student"), async (req: 
 
 router.get("/doubts/teacher", authenticateToken, requireRole("teacher"), async (req: AuthRequest, res) => {
   try {
-    const teacherIds = new Set<string>();
-
-    const directTeacher = await storage.getTeacher(req.user!.id);
-    if (directTeacher?.id) teacherIds.add(directTeacher.id);
-
-    const normalized = (req.user!.name || "").trim().replace(/\s+/g, " ");
-    if (normalized) {
-      const escaped = normalized
-        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-        .replace(/\s+/g, "\\s+");
-
-      const matches = await TeacherModel.find({
-        name: { $regex: `^${escaped}$`, $options: "i" },
-      })
-        .select("_id")
-        .lean();
-
-      for (const t of matches as any[]) {
-        const id = (t?._id ?? t?.id)?.toString?.() ?? (t?._id ?? t?.id);
-        if (id) teacherIds.add(String(id));
-      }
-    }
+    const teacherIds = await getTeacherIdsForUser(req.user!);
 
     if (teacherIds.size === 0) {
       return res.status(404).json({ error: "No teacher profile linked to your account" });
@@ -98,8 +127,8 @@ router.post("/doubts/:id/answer", authenticateToken, requireRole("teacher", "adm
       return res.status(404).json({ error: "Doubt not found" });
     }
     if (req.user!.role === "teacher") {
-      const myTeacherId = await getTeacherId(req.user!);
-      if (!myTeacherId || (existing as any).teacherId !== myTeacherId) {
+      const teacherIds = await getTeacherIdsForUser(req.user!);
+      if (teacherIds.size === 0 || !teacherIds.has(String((existing as any).teacherId))) {
         return res.status(403).json({ error: "You can only answer doubts assigned to you" });
       }
     }

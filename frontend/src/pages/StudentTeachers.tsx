@@ -157,6 +157,8 @@ export default function StudentTeachers() {
       });
       queryClient.invalidateQueries({ queryKey: ["/api/feedback/my-submissions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/feedback/my"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/doubts/my"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
       queryClient.invalidateQueries({ queryKey: ["/api/activity/recent"] });
       setShowConfetti(true);
       setTimeout(() => setShowConfetti(false), 3000);

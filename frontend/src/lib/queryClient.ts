@@ -115,8 +115,8 @@ export const queryClient = new QueryClient({
     queries: {
       queryFn: getQueryFn({ on401: "throw" }),
       refetchInterval: false,
-      refetchOnWindowFocus: false,
-      staleTime: 5 * 60 * 1000,
+      refetchOnWindowFocus: true,
+      staleTime: 10 * 1000,
       retry: (failureCount, error) => {
         // Never retry 4xx client errors
         if ((error as any)?.status >= 400 && (error as any)?.status < 500) return false;

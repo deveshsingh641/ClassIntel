@@ -34,13 +34,22 @@ export function FeedbackThread({ feedbackId, showReplyForm = true, feedbackComme
 
   useEffect(() => {
     if (!user || (user.role !== "teacher" && user.role !== "admin")) return;
-    apiRequest("POST", `/api/feedback/${feedbackId}/read`).catch(() => {
-      // best-effort: don't show a toast for this
-    });
-  }, [feedbackId, user]);
+    apiRequest("POST", `/api/feedback/${feedbackId}/read`)
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ["/api/feedback/received"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/feedback/my"] });
+        queryClient.invalidateQueries({
+          predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/feedback/teacher/"),
+        });
+      })
+      .catch(() => {
+        // best-effort: don't show a toast for this
+      });
+  }, [feedbackId, user, queryClient]);
 
   const { data: replies = [], isLoading } = useQuery<Reply[]>({
     queryKey: [`/api/feedback/${feedbackId}/replies`],
+    refetchInterval: 15000,
   });
 
   const deleteMutation = useMutation({
@@ -50,6 +59,12 @@ export function FeedbackThread({ feedbackId, showReplyForm = true, feedbackComme
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/feedback/${feedbackId}/replies`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/received"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/my"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/feedback/teacher/"),
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
       toast({
         title: "Reply deleted",
         description: "The reply has been deleted successfully.",

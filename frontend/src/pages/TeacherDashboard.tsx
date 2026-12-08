@@ -71,6 +71,7 @@ export default function TeacherDashboard() {
   }>({
     queryKey: [`/api/feedback/teacher/${teacherId}/summary`],
     enabled: !!teacherId,
+    refetchInterval: 15000,
   });
 
   const { data: feedbackData, isLoading, error } = useQuery<{
@@ -91,6 +92,7 @@ export default function TeacherDashboard() {
       const res = await apiRequest("GET", `/api/feedback/received?${params}`);
       return res.json();
     },
+    refetchInterval: 15000,
   });
 
   const feedback = feedbackData?.items || [];
@@ -99,6 +101,7 @@ export default function TeacherDashboard() {
 
   const { data: doubts = [] } = useQuery<DoubtItem[]>({
     queryKey: ["/api/doubts/teacher"],
+    refetchInterval: 15000,
   });
 
   const { data: improvementData } = useQuery<{
@@ -123,6 +126,9 @@ export default function TeacherDashboard() {
         return next;
       });
       queryClient.invalidateQueries({ queryKey: ["/api/doubts/teacher"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/doubts/my"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/activity/recent"] });
       toast({ title: "Answer sent", description: "The student can now view your response." });
     },
     onError: (err: Error) => {

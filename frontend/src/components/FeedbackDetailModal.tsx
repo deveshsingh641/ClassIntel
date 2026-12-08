@@ -60,6 +60,9 @@ export function FeedbackDetailModal({
     try {
       await apiRequest("POST", `/api/feedback/${feedback.id}/read`);
       queryClient.invalidateQueries({ queryKey: ["/api/feedback/received"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/my"] });
+      queryClient.invalidateQueries({ queryKey: [`/api/feedback/teacher/${feedback.teacherId}/summary`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
       toast({ title: "Feedback marked as read" });
       onClose();
     } catch {

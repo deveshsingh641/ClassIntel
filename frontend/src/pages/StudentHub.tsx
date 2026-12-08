@@ -10,12 +10,13 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
+import { FeedbackThread } from "@/components/FeedbackThread";
 import {
   GraduationCap, BookOpen, Brain, ClipboardCheck,
   TrendingUp, MessageSquare, Star, Clock,
   CheckCircle2, XCircle, AlertTriangle, Send,
   BarChart3, Target, Award, Zap, FileText,
-  ChevronRight, Sparkles, CalendarDays, Users,
+  ChevronRight, ChevronDown, ChevronUp, Sparkles, CalendarDays, Users,
   ThumbsUp, ThumbsDown, HelpCircle, Search,
   ArrowUpRight, Flame, Trophy, Activity, Lightbulb, Rocket, Bell, Megaphone, ClipboardList,
 } from "lucide-react";
@@ -261,7 +262,7 @@ function OverviewTab({ stats }: { stats: any }) {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{d.question}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {d.status === "answered" ? "Answered" : "Awaiting faculty reply"}
+                      {d.teacherName ? `${d.teacherName} · ` : ""}{d.status === "answered" ? "Answered" : "Awaiting faculty reply"}
                     </p>
                   </div>
                 </div>
@@ -460,6 +461,7 @@ function DoubtsTab() {
 
   const { data: myDoubts = [], isLoading } = useQuery<any[]>({
     queryKey: ["/api/doubts/my"],
+    refetchInterval: 15000,
   });
 
   const { data: teachers = [] } = useQuery<any[]>({
@@ -572,7 +574,7 @@ function DoubtsTab() {
                 <div className="flex items-center gap-2 mt-2">
                   <Badge variant="outline" className="text-[10px] gap-1">
                     <Users className="h-2.5 w-2.5" />
-                    {teachers.find((t: any) => teacherKey(t) === d.teacherId)?.name || "Unknown"}
+                    {d.teacherName || teachers.find((t: any) => teacherKey(t) === d.teacherId)?.name || "Faculty"}
                   </Badge>
                   <span className="text-[10px] text-muted-foreground">
                     {d.createdAt ? new Date(d.createdAt).toLocaleDateString() : ""}
@@ -603,7 +605,7 @@ function DoubtsTab() {
                   </div>
                 )}
                 <p className="text-[10px] text-muted-foreground mt-2">
-                  By: {teachers.find((t: any) => teacherKey(t) === d.teacherId)?.name || "Unknown"}
+                  By: {d.teacherName || teachers.find((t: any) => teacherKey(t) === d.teacherId)?.name || "Faculty"}
                 </p>
               </div>
             ))}
@@ -628,12 +630,42 @@ function DoubtsTab() {
 
 // My Feedback Tab
 function FeedbackTab() {
+  const { toast } = useToast();
+  const [expandedFeedbackId, setExpandedFeedbackId] = useState<string | null>(null);
+
   const { data: submissions = [], isLoading } = useQuery<any[]>({
     queryKey: ["/api/feedback/my"],
+    refetchInterval: 15000,
   });
 
   const { data: teachers = [] } = useQuery<any[]>({
     queryKey: ["/api/teachers"],
+  });
+
+  const resolveMutation = useMutation({
+    mutationFn: async (feedbackId: string) => {
+      const res = await fetch(`${API}/api/feedback/${feedbackId}/resolve`, {
+        method: "POST",
+        headers: getHeaders(),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: "Failed to mark resolved" }));
+        throw new Error(err.error || "Failed to mark resolved");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/my"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/received"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/feedback/teacher/"),
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
+      toast({ title: "Marked as resolved" });
+    },
+    onError: (e: Error) => {
+      toast({ title: "Error", description: e.message, variant: "destructive" });
+    },
   });
 
   if (isLoading) return <div className="space-y-3">{[1,2,3].map(i => <Skeleton key={i} className="h-24 rounded-2xl" />)}</div>;
@@ -675,33 +707,74 @@ function FeedbackTab() {
       ) : (
         <div className="space-y-3">
           {submissions.map((fb: any) => {
+            const fbId = fb.id || fb._id;
             const teacher = teachers.find((t: any) => (t._id || t.id) === fb.teacherId);
+            const displayTeacherName = fb.teacherName || teacher?.name || "Faculty";
+            const displayTeacherMeta = fb.subject || fb.department || teacher?.subject || teacher?.department || "";
+            const isExpanded = expandedFeedbackId === fbId;
+            const statusLabel = fb.resolvedAt ? "Resolved" : fb.readAt ? "Read" : "Sent";
+            const statusVariant = fb.resolvedAt ? "secondary" : fb.readAt ? "outline" : "default";
             return (
-              <Card key={fb.id || fb._id} className="bg-card border-border hover-lift">
+              <Card key={fbId} className="bg-card border-border hover-lift">
                 <CardContent className="p-4">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
                       <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary font-bold text-sm shrink-0">
-                        {teacher?.name?.split(" ").map((n: string) => n[0]).join("").slice(0, 2).toUpperCase() || "??"}
+                        {displayTeacherName.split(" ").map((n: string) => n[0]).join("").slice(0, 2).toUpperCase() || "??"}
                       </div>
                       <div className="min-w-0">
-                        <p className="font-semibold text-sm">{teacher?.name || "Unknown Teacher"}</p>
-                        <p className="text-xs text-muted-foreground">{teacher?.subject || teacher?.department || ""}</p>
+                        <p className="font-semibold text-sm">{displayTeacherName}</p>
+                        <p className="text-xs text-muted-foreground">{displayTeacherMeta}</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-0.5">
-                      {Array.from({ length: 5 }).map((_, i) => (
-                        <Star key={i} className={`h-3.5 w-3.5 ${i < fb.rating ? "fill-amber-500 text-amber-500" : "text-muted-foreground/20"}`} />
-                      ))}
+                    <div className="flex items-center gap-2">
+                      <Badge variant={statusVariant as any} className="text-[10px]">
+                        {statusLabel}
+                      </Badge>
+                      <div className="flex items-center gap-0.5">
+                        {Array.from({ length: 5 }).map((_, i) => (
+                          <Star key={i} className={`h-3.5 w-3.5 ${i < fb.rating ? "fill-amber-500 text-amber-500" : "text-muted-foreground/20"}`} />
+                        ))}
+                      </div>
                     </div>
                   </div>
                   {fb.comment && <p className="text-sm mt-3 text-muted-foreground leading-relaxed">{fb.comment}</p>}
-                  <div className="flex items-center gap-2 mt-3">
-                    <Badge variant="outline" className="text-[10px]">
-                      <CalendarDays className="h-2.5 w-2.5 mr-1" />
-                      {fb.createdAt ? new Date(fb.createdAt).toLocaleDateString() : ""}
-                    </Badge>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="text-[10px]">
+                        <CalendarDays className="h-2.5 w-2.5 mr-1" />
+                        {fb.createdAt ? new Date(fb.createdAt).toLocaleDateString() : ""}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {!fb.resolvedAt && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          onClick={() => resolveMutation.mutate(fbId)}
+                          disabled={resolveMutation.isPending}
+                        >
+                          Mark Resolved
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-xs gap-1"
+                        onClick={() => setExpandedFeedbackId(isExpanded ? null : fbId)}
+                      >
+                        <MessageSquare className="h-3 w-3" />
+                        Discussion
+                        {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                      </Button>
+                    </div>
                   </div>
+                  {isExpanded && (
+                    <div className="mt-3 pt-3 border-t border-border">
+                      <FeedbackThread feedbackId={fbId} feedbackComment={fb.comment} />
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             );
@@ -851,10 +924,22 @@ export default function StudentHub() {
   const [activeTab, setActiveTab] = useState("overview");
 
   // Fetch all data needed
-  const { data: submittedIds = [] } = useQuery<string[]>({ queryKey: ["/api/feedback/my-submissions"] });
-  const { data: myDoubts = [] } = useQuery<any[]>({ queryKey: ["/api/doubts/my"] });
-  const { data: attendanceSummary } = useQuery<any>({ queryKey: ["/api/attendance/my-summary"] });
-  const { data: quizzesList = [] } = useQuery<any[]>({ queryKey: ["/api/quizzes"] });
+  const { data: submittedIds = [] } = useQuery<string[]>({
+    queryKey: ["/api/feedback/my-submissions"],
+    refetchInterval: 15000,
+  });
+  const { data: myDoubts = [] } = useQuery<any[]>({
+    queryKey: ["/api/doubts/my"],
+    refetchInterval: 15000,
+  });
+  const { data: attendanceSummary } = useQuery<any>({
+    queryKey: ["/api/attendance/my-summary"],
+    refetchInterval: 15000,
+  });
+  const { data: quizzesList = [] } = useQuery<any[]>({
+    queryKey: ["/api/quizzes"],
+    refetchInterval: 15000,
+  });
   const { data: performanceData } = useQuery<any>({
     queryKey: ["/api/performance/my"],
     retry: false,

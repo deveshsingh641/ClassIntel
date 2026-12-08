@@ -1,3 +1,4 @@
+import { useState, Fragment } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { queryClient } from "@/lib/queryClient";
@@ -5,6 +6,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FeedbackThread } from "@/components/FeedbackThread";
+import { MessageSquare, ChevronDown, ChevronUp } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import {
   Table,
@@ -33,6 +36,7 @@ interface StudentFeedback {
 
 export default function MyFeedback() {
   const { toast } = useToast();
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const resolveMutation = useMutation({
     mutationFn: async (feedbackId: string) => {
@@ -41,6 +45,11 @@ export default function MyFeedback() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/feedback/my"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/received"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/feedback/teacher/"),
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
       toast({
         title: "Marked as resolved",
         description: "Thanks! This helps teachers know the issue is addressed.",
@@ -63,6 +72,7 @@ export default function MyFeedback() {
 
   const { data: feedback = [], isLoading, error } = useQuery<StudentFeedback[]>({
     queryKey: ["/api/feedback/my"],
+    refetchInterval: 15000,
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/feedback/my");
       const contentType = res.headers.get("content-type") || "";
@@ -147,51 +157,75 @@ export default function MyFeedback() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {feedback.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell>{item.teacherName || "Unknown"}</TableCell>
-                        <TableCell>{item.subject || "-"}</TableCell>
-                        <TableCell>{item.department || "-"}</TableCell>
-                        <TableCell>
-                          {item.isAnonymous ? (
-                            <Badge variant="secondary">Yes</Badge>
-                          ) : (
-                            <Badge variant="outline">No</Badge>
+                    {feedback.map((item) => {
+                      const isExpanded = expandedId === item.id;
+                      return (
+                        <Fragment key={item.id}>
+                          <TableRow>
+                            <TableCell>{item.teacherName || "Unknown"}</TableCell>
+                            <TableCell>{item.subject || "-"}</TableCell>
+                            <TableCell>{item.department || "-"}</TableCell>
+                            <TableCell>
+                              {item.isAnonymous ? (
+                                <Badge variant="secondary">Yes</Badge>
+                              ) : (
+                                <Badge variant="outline">No</Badge>
+                              )}
+                            </TableCell>
+                            <TableCell>{item.rating}/5</TableCell>
+                            <TableCell className="max-w-xs">
+                              <span className="line-clamp-2 text-sm text-muted-foreground">
+                                {item.comment || "(no comment)"}
+                              </span>
+                            </TableCell>
+                            <TableCell>
+                              {(() => {
+                                const status = getStatus(item);
+                                return <Badge variant={status.variant}>{status.label}</Badge>;
+                              })()}
+                            </TableCell>
+                            <TableCell>
+                              {item.createdAt
+                                ? new Date(item.createdAt).toLocaleDateString()
+                                : "-"}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="gap-1"
+                                  onClick={() => setExpandedId(isExpanded ? null : item.id)}
+                                >
+                                  <MessageSquare className="h-3.5 w-3.5" />
+                                  Replies
+                                  {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => resolveMutation.mutate(item.id)}
+                                  disabled={!!item.resolvedAt || (resolveMutation.isPending && resolveMutation.variables === item.id)}
+                                >
+                                  {item.resolvedAt
+                                    ? "Resolved"
+                                    : resolveMutation.isPending && resolveMutation.variables === item.id
+                                      ? "Saving..."
+                                      : "Mark resolved"}
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                          {isExpanded && (
+                            <TableRow>
+                              <TableCell colSpan={9} className="bg-muted/20 p-4">
+                                <FeedbackThread feedbackId={item.id} feedbackComment={item.comment} />
+                              </TableCell>
+                            </TableRow>
                           )}
-                        </TableCell>
-                        <TableCell>{item.rating}/5</TableCell>
-                        <TableCell className="max-w-xs">
-                          <span className="line-clamp-2 text-sm text-muted-foreground">
-                            {item.comment || "(no comment)"}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          {(() => {
-                            const status = getStatus(item);
-                            return <Badge variant={status.variant}>{status.label}</Badge>;
-                          })()}
-                        </TableCell>
-                        <TableCell>
-                          {item.createdAt
-                            ? new Date(item.createdAt).toLocaleDateString()
-                            : "-"}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => resolveMutation.mutate(item.id)}
-                            disabled={!!item.resolvedAt || (resolveMutation.isPending && resolveMutation.variables === item.id)}
-                          >
-                            {item.resolvedAt
-                              ? "Resolved"
-                              : resolveMutation.isPending && resolveMutation.variables === item.id
-                                ? "Saving..."
-                                : "Mark resolved"}
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                        </Fragment>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </div>

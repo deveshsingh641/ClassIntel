@@ -173,6 +173,7 @@ function SubmissionsPanel({ assignment }: { assignment: any }) {
       return res.json();
     },
     enabled: open,
+    refetchInterval: 15000,
   });
 
   const [grades, setGrades] = useState<Record<string, { grade: string; feedback: string }>>({});
@@ -190,6 +191,8 @@ function SubmissionsPanel({ assignment }: { assignment: any }) {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [`/api/assignments/${aId}/submissions`] });
+      qc.invalidateQueries({ queryKey: ["/api/assignments/my-submissions/all"] });
+      qc.invalidateQueries({ queryKey: ["/api/assignments"] });
       toast({ title: "Graded!" });
     },
     onError: (e: Error) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -332,6 +335,7 @@ export default function AssignmentsPage() {
       if (!res.ok) throw new Error("Failed to load assignments");
       return res.json();
     },
+    refetchInterval: 15000,
   });
 
   const { data: mySubmissions = [] } = useQuery<any[]>({
@@ -342,6 +346,7 @@ export default function AssignmentsPage() {
       return res.json();
     },
     enabled: role === "student",
+    refetchInterval: 15000,
   });
 
   const active = assignments.filter((a: any) => {

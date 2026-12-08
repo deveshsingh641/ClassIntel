@@ -68,6 +68,11 @@ export default function AdminTeachers() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/teachers"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/teachers/departments"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/teachers/search"),
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
       setAddModalOpen(false);
       toast({
         title: "Teacher added",
@@ -90,6 +95,15 @@ export default function AdminTeachers() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/teachers"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/teachers/departments"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/teachers/search"),
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/feedback/flagged"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/admin/doubts/overdue"),
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
       setDeleteDialogOpen(false);
       setTeacherToDelete(null);
       toast({

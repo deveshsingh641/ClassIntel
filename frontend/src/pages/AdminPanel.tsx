@@ -77,6 +77,7 @@ export default function AdminPanel() {
     department: string | null;
   }[]>({
     queryKey: [`/api/admin/doubts/overdue?days=${slaDays}`],
+    refetchInterval: 30000,
   });
   const overdueDoubts = Array.isArray(overdueDoubtsQuery.data) ? overdueDoubtsQuery.data : [];
 
@@ -101,6 +102,7 @@ export default function AdminPanel() {
 
   const flaggedFeedbackQuery = useQuery<FlaggedFeedback[]>({
     queryKey: ["/api/admin/feedback/flagged"],
+    refetchInterval: 30000,
   });
   const flaggedFeedback = (Array.isArray(flaggedFeedbackQuery.data) ? flaggedFeedbackQuery.data : []).filter(
     (f) => f.status !== "dismissed" && f.status !== "resolved"
@@ -128,6 +130,13 @@ export default function AdminPanel() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/feedback/flagged"] });
       queryClient.invalidateQueries({ queryKey: ["/api/teachers"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/received"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/my"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/feedback/teacher/"),
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/activity/recent"] });
       toast({ title: "Feedback deleted", description: "Removed flagged feedback from system." });
     },
     onError: (err: Error) => {

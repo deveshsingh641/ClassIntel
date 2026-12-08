@@ -47,6 +47,7 @@ function StudentAttendance() {
       }
       return res.json();
     },
+    refetchInterval: 15000,
   });
 
   const { data: sessionsRaw = [], isLoading: sessionsLoading } = useQuery({
@@ -59,6 +60,7 @@ function StudentAttendance() {
       }
       return res.json();
     },
+    refetchInterval: 15000,
   });
 
   const sessions = Array.isArray(sessionsRaw) ? sessionsRaw : [];
@@ -240,6 +242,7 @@ function TeacherAttendance() {
       }
       return res.json();
     },
+    refetchInterval: 15000,
   });
 
   const { data: recordsRaw = [], isLoading: recordsLoading } = useQuery({
@@ -254,6 +257,7 @@ function TeacherAttendance() {
       return res.json();
     },
     enabled: !!selectedSession,
+    refetchInterval: 15000,
   });
 
   const sessions = Array.isArray(sessionsRaw) ? sessionsRaw : [];

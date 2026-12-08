@@ -43,6 +43,13 @@ export function ReplyForm({ feedbackId, onSuccess, feedbackComment }: ReplyFormP
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/feedback/${feedbackId}/replies`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/received"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/feedback/my"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/feedback/teacher/"),
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats/public"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/activity/recent"] });
       setContent("");
       toast({
         title: "Reply posted",
