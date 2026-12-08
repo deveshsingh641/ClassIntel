@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "tsc -p tsconfig.json --noEmit --incremental false",
+    "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -42,14 +43,18 @@
   },
   "devDependencies": {
     "@tailwindcss/typography": "^0.5.15",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^20.19.0",
     "@types/react": "^18.3.11",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.4.20",
+    "jsdom": "^26.1.0",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.17",
     "typescript": "5.6.3",
-    "vite": "^7.2.6"
+    "vite": "^7.2.6",
+    "vitest": "^4.1.12"
   }
 }

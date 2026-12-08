@@ -5,6 +5,7 @@ import express from "express";
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import WebSocket, { type RawData } from "ws";
 import {
   UserModel,
   FeedbackModel,
@@ -197,6 +198,8 @@ describe("ClassIntel API integration & regression tests", () => {
   });
 
   after(async () => {
+    const { closeRealtimeWebSocket } = await import("../realtime");
+    closeRealtimeWebSocket();
     await new Promise<void>((resolve) => {
       if (!server) return resolve();
       server.close(() => resolve());
@@ -227,7 +230,7 @@ describe("ClassIntel API integration & regression tests", () => {
     const tempToken = signup.json.token;
 
     // Token signed with configured JWT_SECRET should verify via /api/auth/me
-    const { JWT_SECRET } = await import("../routes/common");
+    const { JWT_SECRET, revokedTokenJtis } = await import("../routes/common");
     assert.doesNotThrow(() => jwt.verify(tempToken, JWT_SECRET));
 
     const beforeLogout = await request("/api/auth/me", { token: tempToken });
@@ -240,8 +243,100 @@ describe("ClassIntel API integration & regression tests", () => {
     });
     assert.equal(logout.status, 200);
 
+    // Clear in-memory cache to verify persistent MongoDB TTL revocation still blocks reuse
+    revokedTokenJtis.clear();
     const afterLogout = await request("/api/auth/me", { token: tempToken });
     assert.equal(afterLogout.status, 401);
+  });
+
+  it("supports self-service password reset and rejects invalid or reused reset codes", async () => {
+    const email = "reset.user@edu.com";
+    const signup = await request("/api/auth/signup", {
+      method: "POST",
+      body: { email, password: "OldPassword123!", name: "Reset User" },
+    });
+    assert.equal(signup.status, 200);
+
+    const forgot = await request("/api/auth/forgot-password", {
+      method: "POST",
+      body: { email },
+    });
+    assert.equal(forgot.status, 200);
+    assert.match(forgot.json.resetCode, /^\d{6}$/);
+
+    const badReset = await request("/api/auth/reset-password", {
+      method: "POST",
+      body: { email, code: "000000", newPassword: "NewPassword123!" },
+    });
+    assert.equal(badReset.status, 400);
+
+    const okReset = await request("/api/auth/reset-password", {
+      method: "POST",
+      body: { email, code: forgot.json.resetCode, newPassword: "NewPassword123!" },
+    });
+    assert.equal(okReset.status, 200);
+
+    const oldLogin = await request("/api/auth/login", {
+      method: "POST",
+      body: { email, password: "OldPassword123!" },
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await request("/api/auth/login", {
+      method: "POST",
+      body: { email, password: "NewPassword123!" },
+    });
+    assert.equal(newLogin.status, 200);
+    assert.ok(newLogin.json.token);
+
+    // Reusing the same reset code fails
+    const reuseReset = await request("/api/auth/reset-password", {
+      method: "POST",
+      body: { email, code: forgot.json.resetCode, newPassword: "AnotherPassword123!" },
+    });
+    assert.equal(reuseReset.status, 400);
+  });
+
+  it("broadcasts real-time WebSocket events when announcements are created", async () => {
+    const wsUrl = baseUrl.replace(/^http/, "ws") + `/ws?token=${encodeURIComponent(student1Token)}`;
+    const received = await new Promise<any>((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      const timer = setTimeout(() => {
+        ws.terminate();
+        reject(new Error("Timed out waiting for WebSocket event"));
+      }, 4000);
+
+      ws.on("open", async () => {
+        try {
+          await request("/api/announcements", {
+            method: "POST",
+            token: teacherToken,
+            body: { title: "Live WS Notice", body: "Real-time event test", subject: "Algorithms", priority: "normal" },
+          });
+        } catch (err) {
+          clearTimeout(timer);
+          ws.close();
+          reject(err);
+        }
+      });
+
+      ws.on("message", (raw: RawData) => {
+        const parsed = JSON.parse(raw.toString());
+        if (parsed.type === "announcement:created") {
+          clearTimeout(timer);
+          ws.close();
+          resolve(parsed);
+        }
+      });
+
+      ws.on("error", (err: Error) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+
+    assert.equal(received.type, "announcement:created");
+    assert.ok(received.data.id);
   });
 
   it("strips UTF-8 BOM during bulk CSV import and rejects 0-row CSVs", async () => {

@@ -6,8 +6,9 @@ import jwt from "jsonwebtoken";
 import multer from "multer";
 import crypto from "crypto";
 import fs from "fs";
+import mongoose from "mongoose";
 import { storage } from "../storage";
-import { AuditLogModel, UserModel, AttendanceSessionModel, AttendanceRecordModel } from "../shared/schema";
+import { AuditLogModel, UserModel, AttendanceSessionModel, AttendanceRecordModel, RevokedTokenModel } from "../shared/schema";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -43,15 +44,51 @@ setInterval(() => {
   });
 }, 15 * 60 * 1000).unref();
 
-export function isTokenRevoked(jti: string) {
+export async function isTokenRevoked(jti: string): Promise<boolean> {
   const now = Date.now();
   const expiresAt = revokedTokenJtis.get(jti);
-  if (!expiresAt) return false;
-  if (expiresAt <= now) {
-    revokedTokenJtis.delete(jti);
-    return false;
+  if (expiresAt) {
+    if (expiresAt <= now) {
+      revokedTokenJtis.delete(jti);
+      return false;
+    }
+    return true;
   }
-  return true;
+
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const persisted = await RevokedTokenModel.findOne({ jti }).select("expiresAt").lean();
+      if (persisted?.expiresAt) {
+        const expMs = new Date(persisted.expiresAt).getTime();
+        if (expMs > now) {
+          revokedTokenJtis.set(jti, expMs);
+          return true;
+        }
+      }
+    } catch {
+      // Fall back safely if lookup fails
+    }
+  }
+  return false;
+}
+
+export async function revokeTokenJti(jti: string, expiresAtMs: number): Promise<void> {
+  revokedTokenJtis.set(jti, expiresAtMs);
+  if (mongoose.connection.readyState === 1) {
+    try {
+      await RevokedTokenModel.findOneAndUpdate(
+        { jti },
+        { jti, expiresAt: new Date(expiresAtMs) },
+        { upsert: true }
+      );
+    } catch {
+      // In-memory map still enforces revocation immediately
+    }
+  }
+}
+
+export function isCastError(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && (error as any).name === "CastError");
 }
 
 export const DEFAULT_ABUSIVE_WORDS = ["idiot", "stupid", "dumb", "bastard", "bloody", "fuck", "shit"];
@@ -241,7 +278,7 @@ export async function authenticateToken(req: AuthRequest, res: Response, next: N
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as any;
     const jti = typeof decoded?.jti === "string" ? decoded.jti : "";
-    if (jti && isTokenRevoked(jti)) {
+    if (jti && (await isTokenRevoked(jti))) {
       return res.status(401).json({ error: "Token has been revoked" });
     }
     const tokenUserId = decoded?.id || decoded?._id || decoded?.userId || "";

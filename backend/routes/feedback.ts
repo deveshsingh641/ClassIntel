@@ -19,6 +19,7 @@ import {
   getTeacherId,
   qrFeedbackRateLimiter,
 } from "./common";
+import { broadcastRealtimeEvent } from "../realtime";
 
 const router = Router();
 
@@ -412,6 +413,7 @@ router.post("/feedback", authenticateToken, requireRole("student"), async (req: 
       });
     }
 
+    broadcastRealtimeEvent("feedback:created", { teacherId, feedbackId: newFeedback.id });
     res.status(201).json(newFeedback);
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -599,6 +601,7 @@ router.post("/feedback/:feedbackId/replies", authenticateToken, async (req: Auth
     });
     
     const reply = await storage.createReply(data);
+    broadcastRealtimeEvent("feedback:replied", { feedbackId: req.params.feedbackId });
     res.status(201).json(reply);
   } catch (error) {
     if (error instanceof z.ZodError) {

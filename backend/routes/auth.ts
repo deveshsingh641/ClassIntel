@@ -4,13 +4,13 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import crypto from "crypto";
 import { storage } from "../storage";
-import { signupSchema, loginSchema, UserModel } from "@shared/schema";
+import { signupSchema, loginSchema, UserModel, PasswordResetTokenModel } from "@shared/schema";
 import {
   authenticateToken,
   requireRole,
   AuthRequest,
   JWT_SECRET,
-  revokedTokenJtis,
+  revokeTokenJti,
   authRateLimiter,
   upload,
   recordAuditLog,
@@ -149,8 +149,103 @@ router.post("/auth/logout", authenticateToken, async (req: AuthRequest, res) => 
     return res.json({ ok: true });
   }
   const expiresAtMs = exp * 1000;
-  revokedTokenJtis.set(jti, expiresAtMs);
+  await revokeTokenJti(jti, expiresAtMs);
   res.json({ ok: true });
+});
+
+router.post("/auth/forgot-password", authRateLimiter, async (req, res) => {
+  try {
+    const rawEmail = req.body?.email;
+    if (typeof rawEmail !== "string" || !rawEmail.trim()) {
+      return res.status(400).json({ error: "Email is required" });
+    }
+    const email = rawEmail.trim().toLowerCase();
+    const user = await storage.getUserByEmail(email);
+    let devResetCode: string | undefined;
+
+    if (user) {
+      const code = crypto.randomInt(100000, 1000000).toString();
+      const tokenHash = crypto.createHash("sha256").update(code).digest("hex");
+      await PasswordResetTokenModel.deleteMany({ userId: user.id });
+      await PasswordResetTokenModel.create({
+        userId: user.id,
+        email: user.email,
+        tokenHash,
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      });
+      await recordAuditLog(user.id, user.name, user.role, "password_reset_requested", {
+        detail: `Password reset requested for ${user.email}`,
+        ip: req.ip,
+      });
+      if (process.env.NODE_ENV !== "production") {
+        devResetCode = code;
+      }
+    }
+
+    res.json({
+      ok: true,
+      message: "If an account exists for that email, a password reset code has been generated.",
+      ...(devResetCode ? { resetCode: devResetCode } : {}),
+    });
+  } catch (error) {
+    console.error("Forgot password error:", error);
+    res.status(500).json({ error: "Failed to process password reset request" });
+  }
+});
+
+router.post("/auth/reset-password", authRateLimiter, async (req, res) => {
+  try {
+    const { email: rawEmail, code: rawCode, newPassword } = (req.body || {}) as {
+      email?: unknown;
+      code?: unknown;
+      newPassword?: unknown;
+    };
+    if (
+      typeof rawEmail !== "string" ||
+      typeof rawCode !== "string" ||
+      typeof newPassword !== "string" ||
+      !rawEmail.trim() ||
+      !rawCode.trim()
+    ) {
+      return res.status(400).json({ error: "Email, reset code, and new password are required" });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: "New password must be at least 6 characters" });
+    }
+
+    const email = rawEmail.trim().toLowerCase();
+    const tokenHash = crypto.createHash("sha256").update(rawCode.trim()).digest("hex");
+    const resetDoc = await PasswordResetTokenModel.findOne({
+      email,
+      tokenHash,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!resetDoc) {
+      return res.status(400).json({ error: "Invalid or expired reset code" });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const updatedUser = await UserModel.findByIdAndUpdate(
+      resetDoc.userId,
+      { password: passwordHash },
+      { new: true }
+    ).lean();
+    await PasswordResetTokenModel.deleteMany({ userId: resetDoc.userId });
+
+    if (!updatedUser) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    await recordAuditLog((updatedUser as any)._id.toString(), (updatedUser as any).name, (updatedUser as any).role, "password_reset", {
+      detail: `Password reset completed for ${(updatedUser as any).email}`,
+      ip: req.ip,
+    });
+
+    res.json({ ok: true, message: "Password updated successfully. Please sign in." });
+  } catch (error) {
+    console.error("Reset password error:", error);
+    res.status(500).json({ error: "Failed to reset password" });
+  }
 });
 
 // Protected remote seed endpoint — only works when SEED_SECRET env var is set

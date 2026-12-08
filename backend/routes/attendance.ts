@@ -12,6 +12,7 @@ import {
   attendanceRateLimiter,
   computeStudentAttendanceStats,
 } from "./common";
+import { broadcastRealtimeEvent } from "../realtime";
 
 const router = Router();
 
@@ -47,7 +48,9 @@ router.post("/attendance/sessions", authenticateToken, requireRole("teacher", "a
       code: sessionCode,
       status: "active",
     });
-    res.status(201).json({ ...session.toObject(), id: session._id });
+    const payload = { ...session.toObject(), id: session._id };
+    broadcastRealtimeEvent("attendance:session_created", { sessionId: String(session._id), subject: payload.subject });
+    res.status(201).json(payload);
   } catch (error) {
     console.error("Create session error:", error);
     res.status(500).json({ error: "Failed to create session" });
@@ -69,6 +72,7 @@ router.patch("/attendance/sessions/:sessionId/close", authenticateToken, require
     existing.status = "closed";
     existing.endTime = new Date();
     await existing.save();
+    broadcastRealtimeEvent("attendance:session_closed", { sessionId: String(existing._id) });
     res.json({ ...existing.toObject(), id: existing._id });
   } catch (error) {
     res.status(500).json({ error: "Failed to close session" });
@@ -174,6 +178,7 @@ router.post("/attendance/mark", authenticateToken, requireRole("student"), atten
       isProxy,
       proxyDetails,
     });
+    broadcastRealtimeEvent("attendance:marked", { sessionId: sessionId.trim(), studentId: req.user!.id }, { roles: ["teacher", "admin"] });
     res.status(201).json({ ...record.toObject(), id: record._id });
   } catch (error: any) {
     if (error?.code === 11000) return res.status(400).json({ error: "Attendance already marked" });

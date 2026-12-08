@@ -25,8 +25,10 @@ function escapeHtml(raw: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
-function escapeCsvCell(raw: unknown): string {
-  return `"${String(raw ?? "").replace(/"/g, '""')}"`;
+export function escapeCsvCell(raw: unknown): string {
+  const str = String(raw ?? "");
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 export function ExportButton({ data, type, filename }: ExportButtonProps) {

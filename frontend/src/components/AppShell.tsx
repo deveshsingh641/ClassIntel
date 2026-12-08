@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "./ThemeToggle";
 import { NotificationCenter } from "./NotificationCenter";
 import { useAuth } from "@/contexts/AuthContext";
+import { useRealtimeEvents } from "@/hooks/useRealtimeEvents";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -78,6 +79,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [location, setLocation] = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+
+  useRealtimeEvents(isAuthenticated);
 
   // Public QR feedback page renders clean standalone UI without app chrome
   if (location.startsWith("/qr-feedback/")) {

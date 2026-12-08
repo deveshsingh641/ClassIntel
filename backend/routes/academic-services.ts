@@ -2,6 +2,7 @@ import { Router } from "express";
 import { PDFParse } from "pdf-parse";
 import { storage } from "../storage";
 import * as intelligence from "../intelligence";
+import { generateLlmText, isLlmConfigured } from "../llm";
 import {
   LectureSummaryModel,
   CourseDocumentModel,
@@ -580,13 +581,34 @@ router.post("/lectures/summarize", authenticateToken, requireRole("teacher", "ad
       return res.status(400).json({ error: "Title and transcript are required" });
     }
 
-    const summary = typeof reqSummary === "string" && reqSummary.trim()
+    let summary = typeof reqSummary === "string" && reqSummary.trim()
       ? reqSummary.trim()
       : (transcript.substring(0, 300) + (transcript.length > 300 ? "..." : ""));
-    const keyTopics = Array.isArray(reqKeyTopics) && reqKeyTopics.length > 0 ? reqKeyTopics : ["General Lecture"];
-    const flashcards = Array.isArray(reqFlashcards) && reqFlashcards.length > 0
+    let keyTopics = Array.isArray(reqKeyTopics) && reqKeyTopics.length > 0 ? reqKeyTopics : ["General Lecture"];
+    let flashcards = Array.isArray(reqFlashcards) && reqFlashcards.length > 0
       ? reqFlashcards
       : [{ question: "What topic was covered?", answer: title.trim() }];
+
+    if (isLlmConfigured() && (!reqSummary?.trim() || !Array.isArray(reqKeyTopics) || reqKeyTopics.length === 0)) {
+      const llmJson = await generateLlmText(
+        "You summarize university lecture transcripts. Return strict JSON: {\"summary\":\"...\",\"keyTopics\":[\"...\"],\"flashcards\":[{\"question\":\"...\",\"answer\":\"...\"}]}",
+        `Title: ${title.trim()}\nSubject: ${typeof subject === "string" ? subject.trim() : "General"}\nTranscript:\n${transcript.slice(0, 6000)}`,
+        600
+      );
+      if (llmJson) {
+        const cleaned = llmJson.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+        const parsed = safeJsonParse<{ summary?: string; keyTopics?: string[]; flashcards?: Array<{ question: string; answer: string }> }>(cleaned, {});
+        if (!reqSummary?.trim() && typeof parsed.summary === "string" && parsed.summary.trim()) {
+          summary = parsed.summary.trim();
+        }
+        if ((!Array.isArray(reqKeyTopics) || reqKeyTopics.length === 0) && Array.isArray(parsed.keyTopics) && parsed.keyTopics.length > 0) {
+          keyTopics = parsed.keyTopics.slice(0, 8);
+        }
+        if ((!Array.isArray(reqFlashcards) || reqFlashcards.length === 0) && Array.isArray(parsed.flashcards) && parsed.flashcards.length > 0) {
+          flashcards = parsed.flashcards.slice(0, 8);
+        }
+      }
+    }
     const safeDuration = typeof duration === "number" && Number.isFinite(duration) && duration >= 0
       ? Math.min(duration, 600)
       : 0;
@@ -1110,43 +1132,82 @@ router.post("/rag/chat", authenticateToken, async (req: AuthRequest, res) => {
 
     // Improved keyword extraction: strip punctuation, min 2 chars, remove stopwords
     const rawWords = question.toLowerCase().replace(/[^\w\s]/g, " ").split(/\s+/).filter(Boolean);
-    const queryWords = rawWords.filter(w => w.length >= 2 && !SEARCH_STOPWORDS.has(w));
+    const queryWords = Array.from(new Set(rawWords.filter(w => w.length >= 2 && !SEARCH_STOPWORDS.has(w))));
+    const normalizedPhrase = queryWords.join(" ");
 
-    const scoredChunks: Array<{ chunk: string; score: number; docTitle: string; docSubject: string }> = [];
-
+    const allChunkEntries: Array<{ chunk: string; chunkLower: string; docTitle: string; docSubject: string }> = [];
     for (const doc of allDocs) {
       const chunks = safeJsonParse<string[]>((doc as any).chunks, []);
-      for (let ci = 0; ci < chunks.length; ci++) {
-        const chunk = chunks[ci];
-        const chunkLower = chunk.toLowerCase();
-        let score = 0;
-        for (const word of queryWords) {
-          if (chunkLower.includes(word)) {
-            score += 1;
-            // Bonus: word appears in the first 80 chars (likely a heading)
-            if (chunkLower.substring(0, 80).includes(word)) score += 0.5;
-          }
+      for (const chunk of chunks) {
+        allChunkEntries.push({
+          chunk,
+          chunkLower: chunk.toLowerCase(),
+          docTitle: (doc as any).title,
+          docSubject: (doc as any).subject || "General",
+        });
+      }
+    }
+
+    // Compute inverse document frequency (IDF) across indexed chunks
+    const totalChunks = Math.max(1, allChunkEntries.length);
+    const idfMap = new Map<string, number>();
+    for (const word of queryWords) {
+      let df = 0;
+      for (const entry of allChunkEntries) {
+        if (entry.chunkLower.includes(word)) df++;
+      }
+      idfMap.set(word, Math.log(1 + totalChunks / (1 + df)));
+    }
+
+    const scoredChunks: Array<{ chunk: string; score: number; docTitle: string; docSubject: string }> = [];
+    let maxPossibleScore = 0;
+    for (const word of queryWords) {
+      maxPossibleScore += (idfMap.get(word) || 1) * 1.5;
+    }
+    if (queryWords.length > 1) maxPossibleScore += 1.5;
+
+    for (const entry of allChunkEntries) {
+      let score = 0;
+      for (const word of queryWords) {
+        if (entry.chunkLower.includes(word)) {
+          const idf = idfMap.get(word) || 1;
+          score += idf;
+          if (entry.chunkLower.substring(0, 80).includes(word)) score += idf * 0.5;
         }
-        if (score > 0) {
-          scoredChunks.push({ chunk, score, docTitle: (doc as any).title, docSubject: (doc as any).subject || "General" });
-        }
+      }
+      if (normalizedPhrase.length > 4 && entry.chunkLower.includes(normalizedPhrase)) {
+        score += 1.5;
+      }
+      if (score > 0) {
+        scoredChunks.push({ chunk: entry.chunk, score, docTitle: entry.docTitle, docSubject: entry.docSubject });
       }
     }
 
     scoredChunks.sort((a, b) => b.score - a.score);
     const topChunks = scoredChunks.slice(0, 5);
-    const maxScore = queryWords.length || 1;
+    const normDenom = maxPossibleScore || 1;
 
     let answer = "I couldn't find relevant information in the uploaded course materials.";
     const sources = topChunks.map(c => ({
       documentTitle: c.docTitle,
       subject: c.docSubject,
       chunk: c.chunk.substring(0, 250),
-      relevanceScore: Math.min(100, Math.round((c.score / maxScore) * 100))
+      relevanceScore: Math.min(100, Math.round((c.score / normDenom) * 100))
     }));
 
     if (topChunks.length > 0) {
-      answer = `Found in "${topChunks[0].docTitle}":\n\n${topChunks[0].chunk.substring(0, 600)}`;
+      if (isLlmConfigured()) {
+        const context = topChunks.slice(0, 3).map((c, idx) => `[${idx + 1}] (${c.docTitle}): ${c.chunk}`).join("\n\n");
+        const llmAnswer = await generateLlmText(
+          "Answer the student's question concisely using only the provided course note excerpts. Cite document titles.",
+          `Question: ${question.trim()}\n\nCourse Notes:\n${context}`,
+          350
+        );
+        if (llmAnswer) answer = llmAnswer;
+      }
+      if (answer.startsWith("I couldn't find")) {
+        answer = `Found in "${topChunks[0].docTitle}":\n\n${topChunks[0].chunk.substring(0, 600)}`;
+      }
     }
 
     // Generate study tips based on the question

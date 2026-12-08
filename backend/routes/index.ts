@@ -13,6 +13,7 @@ import achievementsRouter from "./achievements";
 import assignmentsRouter from "./assignments";
 
 import mongoose from "mongoose";
+import { initRealtimeWebSocket } from "../realtime";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -45,6 +46,8 @@ export async function registerRoutes(
   app.use("/api", announcementsRouter);
   app.use("/api", achievementsRouter);
   app.use("/api", assignmentsRouter);
+
+  initRealtimeWebSocket(httpServer);
 
   return httpServer;
 }

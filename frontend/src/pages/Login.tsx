@@ -4,14 +4,29 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { GraduationCap, Loader2, ShieldCheck, BarChart3, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
 
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [resetStep, setResetStep] = useState<"request" | "confirm">("request");
+  const [resetBusy, setResetBusy] = useState(false);
   const { login } = useAuth();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
@@ -129,7 +144,140 @@ export default function Login() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="password">Password</Label>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="password">Password</Label>
+                  <Dialog
+                    open={resetOpen}
+                    onOpenChange={(open) => {
+                      setResetOpen(open);
+                      if (open) {
+                        setResetEmail(email.includes("@") ? email : "");
+                        setResetStep("request");
+                        setResetCode("");
+                        setResetNewPassword("");
+                      }
+                    }}
+                  >
+                    <DialogTrigger asChild>
+                      <button
+                        type="button"
+                        className="text-xs text-primary hover:underline font-medium"
+                      >
+                        Forgot password?
+                      </button>
+                    </DialogTrigger>
+                    <DialogContent className="sm:max-w-md">
+                      <DialogHeader>
+                        <DialogTitle>Reset Password</DialogTitle>
+                        <DialogDescription>
+                          {resetStep === "request"
+                            ? "Enter your account email to generate a 6-digit password reset code."
+                            : "Enter the reset code and choose a new password (at least 6 characters)."}
+                        </DialogDescription>
+                      </DialogHeader>
+                      {resetStep === "request" ? (
+                        <div className="space-y-3 pt-2">
+                          <Input
+                            type="email"
+                            placeholder="name@college.edu"
+                            value={resetEmail}
+                            onChange={(e) => setResetEmail(e.target.value)}
+                          />
+                          <Button
+                            type="button"
+                            className="w-full"
+                            disabled={resetBusy || !resetEmail.trim()}
+                            onClick={async () => {
+                              setResetBusy(true);
+                              try {
+                                const res = await apiRequest("POST", "/api/auth/forgot-password", {
+                                  email: resetEmail.trim(),
+                                });
+                                const data = await res.json();
+                                if (data.resetCode) {
+                                  setResetCode(data.resetCode);
+                                }
+                                setResetStep("confirm");
+                                toast({
+                                  title: "Reset code generated",
+                                  description: data.resetCode
+                                    ? `Verification code: ${data.resetCode}`
+                                    : data.message,
+                                });
+                              } catch (err: any) {
+                                toast({
+                                  title: "Request failed",
+                                  description: err?.message || "Could not process reset request.",
+                                  variant: "destructive",
+                                });
+                              } finally {
+                                setResetBusy(false);
+                              }
+                            }}
+                          >
+                            {resetBusy ? "Sending..." : "Send Reset Code"}
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="space-y-3 pt-2">
+                          <Input
+                            placeholder="6-digit reset code"
+                            value={resetCode}
+                            onChange={(e) => setResetCode(e.target.value)}
+                          />
+                          <Input
+                            type="password"
+                            placeholder="New password (min 6 chars)"
+                            value={resetNewPassword}
+                            onChange={(e) => setResetNewPassword(e.target.value)}
+                          />
+                          <div className="flex gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="flex-1"
+                              onClick={() => setResetStep("request")}
+                            >
+                              Back
+                            </Button>
+                            <Button
+                              type="button"
+                              className="flex-1"
+                              disabled={resetBusy || !resetCode.trim() || resetNewPassword.length < 6}
+                              onClick={async () => {
+                                setResetBusy(true);
+                                try {
+                                  await apiRequest("POST", "/api/auth/reset-password", {
+                                    email: resetEmail.trim(),
+                                    code: resetCode.trim(),
+                                    newPassword: resetNewPassword,
+                                  });
+                                  setEmail(resetEmail.trim());
+                                  setPassword("");
+                                  setResetOpen(false);
+                                  toast({
+                                    title: "Password updated",
+                                    description: "You can now sign in with your new password.",
+                                  });
+                                } catch (err: any) {
+                                  toast({
+                                    title: "Reset failed",
+                                    description: err?.message || "Invalid or expired reset code.",
+                                    variant: "destructive",
+                                  });
+                                } finally {
+                                  setResetBusy(false);
+                                }
+                              }}
+                            >
+                              {resetBusy ? "Updating..." : "Update Password"}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </DialogContent>
+                  </Dialog>
+                </div>
                 <Input
                   id="password"
                   type="password"

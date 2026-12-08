@@ -6,6 +6,7 @@ import {
   requireRole,
   AuthRequest,
 } from "./common";
+import { broadcastRealtimeEvent } from "../realtime";
 
 const router = Router();
 
@@ -54,11 +55,13 @@ router.post("/doubts", authenticateToken, requireRole("student"), async (req: Au
       studentName: req.user!.name,
       question: question.trim(),
     });
-    res.status(201).json({
+    const payload = {
       ...doubt,
       teacherName: teacher.name,
       department: teacher.department,
-    });
+    };
+    broadcastRealtimeEvent("doubt:created", { doubtId: doubt.id, teacherId: teacher.id }, { roles: ["teacher", "admin"] });
+    res.status(201).json(payload);
   } catch (error) {
     console.error("Create doubt error:", error);
     res.status(500).json({ error: "Failed to create doubt" });
@@ -133,6 +136,7 @@ router.post("/doubts/:id/answer", authenticateToken, requireRole("teacher", "adm
       }
     }
     const updated = await storage.answerDoubt(req.params.id, answer.trim());
+    broadcastRealtimeEvent("doubt:answered", { doubtId: req.params.id }, { userIds: [String((existing as any).studentId)] });
     res.json(updated);
   } catch (error) {
     console.error("Answer doubt error:", error);

@@ -143,15 +143,17 @@ export function FeedbackDetailModal({
                 </div>
                 {feedback.studentName}
               </DialogTitle>
-              <DialogDescription className="mt-2 flex items-center gap-2">
-                <Badge variant="outline" className="hover-scale">
-                  {feedback.subject || "General"}
-                </Badge>
-                <span className="text-xs text-muted-foreground">•</span>
-                <span className="text-xs text-muted-foreground flex items-center gap-1">
-                  <Clock className="h-3 w-3" />
-                  {timeAgo}
-                </span>
+              <DialogDescription asChild>
+                <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+                  <Badge variant="outline" className="hover-scale">
+                    {feedback.subject || "General"}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">•</span>
+                  <span className="text-xs text-muted-foreground flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    {timeAgo}
+                  </span>
+                </div>
               </DialogDescription>
             </div>
             <div className="flex flex-col items-end gap-2">

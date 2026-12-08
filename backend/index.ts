@@ -13,6 +13,8 @@ import { fileURLToPath } from "url";
 import { dirname } from "path";
 import express, { type Request, Response, NextFunction } from "express";
 import cors from "cors";
+import helmet from "helmet";
+import compression from "compression";
 import { registerRoutes } from "./routes";
 import { createServer } from "http";
 import fs from "fs";
@@ -41,6 +43,22 @@ if (envPath) {
 
 const app = express();
 app.set("trust proxy", 1);
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+        imgSrc: ["'self'", "data:", "blob:", "https:"],
+        connectSrc: ["'self'", "ws:", "wss:", "https:"],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+  }),
+);
+app.use(compression());
 const httpServer = createServer(app);
 
 function sleep(ms: number) {
@@ -178,12 +196,14 @@ app.use((req, res, next) => {
 
     app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
       if (res.headersSent) return;
-      const status = err.status || err.statusCode || 500;
+      const isCast = err?.name === "CastError";
+      const status = isCast ? 400 : err.status || err.statusCode || 500;
       if (status >= 500) {
         console.error("[express] Unhandled server error:", err);
       }
-      const message =
-        process.env.NODE_ENV === "production" && status >= 500
+      const message = isCast
+        ? "Invalid resource identifier format"
+        : process.env.NODE_ENV === "production" && status >= 500
           ? "Internal Server Error"
           : err.message || "Internal Server Error";
 

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { AnnouncementModel } from "@shared/schema";
 import { authenticateToken, requireRole, AuthRequest, getTeacherId } from "./common";
+import { broadcastRealtimeEvent } from "../realtime";
 
 const router = Router();
 
@@ -35,7 +36,9 @@ router.post("/announcements", authenticateToken, requireRole("teacher", "admin")
       priority: safePriority,
       expiresAt: parsedExpiresAt,
     });
-    res.status(201).json({ ...doc.toObject(), id: doc._id });
+    const payload = { ...doc.toObject(), id: doc._id };
+    broadcastRealtimeEvent("announcement:created", { id: String(doc._id), priority: safePriority });
+    res.status(201).json(payload);
   } catch (error: any) {
     console.error("Create announcement error:", error);
     res.status(500).json({ error: error?.message || "Failed to create announcement" });
@@ -64,6 +67,7 @@ router.delete("/announcements/:id", authenticateToken, requireRole("teacher", "a
     }
     const doc = await AnnouncementModel.findOneAndDelete(filter);
     if (!doc) return res.status(404).json({ error: "Announcement not found or not yours" });
+    broadcastRealtimeEvent("announcement:deleted", { id: req.params.id });
     res.json({ ok: true });
   } catch (error: any) {
     res.status(500).json({ error: error?.message || "Failed to delete announcement" });

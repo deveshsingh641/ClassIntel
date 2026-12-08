@@ -445,6 +445,8 @@ const courseDocumentSchema = new Schema(
   },
   { collection: "course_documents" },
 );
+courseDocumentSchema.index({ subject: 1, createdAt: -1 });
+courseDocumentSchema.index({ title: "text", subject: "text", content: "text" });
 
 const ragChatSchema = new Schema(
   {
@@ -718,4 +720,30 @@ export type AnnouncementDoc = InferSchemaType<typeof announcementSchema> & { id:
 export type AssignmentDoc = InferSchemaType<typeof assignmentSchema> & { id: string };
 export type AssignmentSubmissionDoc = InferSchemaType<typeof assignmentSubmissionSchema> & { id: string };
 export type AuditLogDoc = InferSchemaType<typeof auditLogSchema> & { id: string };
+
+const revokedTokenSchema = new Schema(
+  {
+    _id: stringId,
+    jti: { type: String, required: true, unique: true },
+    expiresAt: { type: Date, required: true },
+  },
+  { collection: "revoked_tokens" },
+);
+revokedTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+const passwordResetTokenSchema = new Schema(
+  {
+    _id: stringId,
+    userId: { type: String, ref: "User", required: true },
+    email: { type: String, required: true },
+    tokenHash: { type: String, required: true, unique: true },
+    expiresAt: { type: Date, required: true },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { collection: "password_reset_tokens" },
+);
+passwordResetTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+export const RevokedTokenModel = model("RevokedToken", revokedTokenSchema);
+export const PasswordResetTokenModel = model("PasswordResetToken", passwordResetTokenSchema);
 
