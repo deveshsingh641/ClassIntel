@@ -9,6 +9,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { AppShell } from "@/components/AppShell";
 import { DatabaseStatusAlert } from "@/components/DatabaseStatusAlert";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { Analytics as VercelAnalytics } from "@vercel/analytics/react";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/Home";
 import Login from "@/pages/Login";
@@ -242,6 +243,7 @@ function App() {
               </AppShell>
             </ErrorBoundary>
             <Toaster />
+            <VercelAnalytics />
           </TooltipProvider>
         </AuthProvider>
       </ThemeProvider>
